@@ -45,7 +45,7 @@ export function AboutModal({ open, locale, onClose }: AboutModalProps) {
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold" style={{ color: "var(--ln-theme-text)" }}>
-            {isZh ? "关于轻签" : "About LiteNote"}
+            {isZh ? "关于 LiteNote-Floating" : "About LiteNote-Floating"}
             {version ? <span className="ml-2 text-xs font-normal">v{version}</span> : null}
           </h2>
           <button
@@ -63,19 +63,9 @@ export function AboutModal({ open, locale, onClose }: AboutModalProps) {
         <Section title={isZh ? "简介" : "Intro"}>
           <p className="text-sm leading-relaxed" style={{ color: "var(--ln-theme-text-secondary)" }}>
             {isZh
-              ? "轻量本地待办便签工具，数据存于本机，透明面板常驻桌面。"
-              : "Lightweight local to-do note widget. Your data stays on your machine."}
+              ? "桌面悬浮球待办小部件：贴边悬浮球一键展开完整待办面板，数据存于本机。"
+              : "A floating-ball desktop to-do widget: an edge-docked ball expands into a full local to-do panel."}
           </p>
-        </Section>
-
-        <Section title={isZh ? "联系与关注" : "Contact & Follow"}>
-          <div className="space-y-1">
-            <LinkRow
-              label={isZh ? "使用教程" : "Tutorials"}
-              desc={isZh ? "B站观看功能演示与使用技巧" : "Watch demos & tips on Bilibili"}
-              href="https://space.bilibili.com/399232475"
-            />
-          </div>
         </Section>
 
         <Section title={isZh ? "源码" : "Source"}>
@@ -83,8 +73,24 @@ export function AboutModal({ open, locale, onClose }: AboutModalProps) {
             <IconLinkRow
               icon={<GitHubIcon />}
               label="GitHub"
-              desc={isZh ? "欢迎 Star & Issue，一起完善轻签！" : "Star & Issue are welcome!"}
+              desc={isZh ? "欢迎 Star & Issue，一起完善这个改版！" : "Star & issues are welcome!"}
+              href="https://github.com/reinlink/LiteNote-Floating"
+            />
+          </div>
+        </Section>
+
+        <Section title={isZh ? "鸣谢" : "Credits"}>
+          <div className="space-y-1">
+            <IconLinkRow
+              icon={<GitHubIcon />}
+              label="LiteNote（轻签）"
+              desc={isZh ? "原作项目 · SeaZhusp · MIT" : "Original project · SeaZhusp · MIT"}
               href="https://github.com/SeaZhusp/LiteNote"
+            />
+            <LinkRow
+              label={isZh ? "B 站主页" : "Bilibili"}
+              desc={isZh ? "原作者 SeaZhusp 的空间" : "SeaZhusp Bilibili space"}
+              href="https://space.bilibili.com/399232475"
             />
           </div>
         </Section>
