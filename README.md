@@ -20,8 +20,8 @@
 
 <p align="center">
   <img src="./docs/images/preview/light-ball.png" alt="悬浮球（浅色）">
-  <img src="./docs/images/preview/light-main.png" alt="主面板（浅色）"><br>
-  <img src="./docs/images/preview/dark-ball.png" alt="悬浮球（深色）">
+  <img src="./docs/images/preview/dark-ball.png" alt="悬浮球（深色）"><br>
+  <img src="./docs/images/preview/light-main.png" alt="主面板（浅色）">
   <img src="./docs/images/preview/dark-main.png" alt="主面板（深色）">
 </p>
 </div>
