@@ -1,5 +1,7 @@
 <!-- markdownlint-disable -->
 
+[简体中文](README.md) · [English](README_EN.md)
+
 <div align="center">
 
 <img src="./src-tauri/icons/icon.png" width="120" alt="LiteNote-Floating icon">
@@ -16,6 +18,12 @@ Customized from [LiteNote](https://github.com/SeaZhusp/LiteNote), built with Tau
 ![Tauri v2](https://img.shields.io/badge/Tauri-v2-%2324C8D8?logo=tauri)
 ![Rust Edition 2021](https://img.shields.io/badge/Rust-2021-%23000000?logo=rust)
 
+<p align="center">
+  <img src="./docs/images/preview/light-ball.png" alt="Floating ball (light)">
+  <img src="./docs/images/preview/light-main.png" alt="Main panel (light)"><br>
+  <img src="./docs/images/preview/dark-ball.png" alt="Floating ball (dark)">
+  <img src="./docs/images/preview/dark-main.png" alt="Main panel (dark)">
+</p>
 </div>
 
 ---

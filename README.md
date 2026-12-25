@@ -1,5 +1,7 @@
 <!-- markdownlint-disable -->
 
+[简体中文](README.md) · [English](README_EN.md)
+
 <div align="center">
 
 <img src="./src-tauri/icons/icon.png" width="120" alt="LiteNote-Floating 图标">
@@ -16,6 +18,12 @@
 ![Tauri v2](https://img.shields.io/badge/Tauri-v2-%2324C8D8?logo=tauri)
 ![Rust Edition 2021](https://img.shields.io/badge/Rust-2021-%23000000?logo=rust)
 
+<p align="center">
+  <img src="./docs/images/preview/light-ball.png" alt="悬浮球（浅色）">
+  <img src="./docs/images/preview/light-main.png" alt="主面板（浅色）"><br>
+  <img src="./docs/images/preview/dark-ball.png" alt="悬浮球（深色）">
+  <img src="./docs/images/preview/dark-main.png" alt="主面板（深色）">
+</p>
 </div>
 
 ---
