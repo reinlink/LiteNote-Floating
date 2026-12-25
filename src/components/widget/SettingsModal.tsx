@@ -20,8 +20,6 @@ interface SettingsModalProps {
   locale: Locale;
   localeMode: LocaleMode;
   onSetLocaleMode: (m: LocaleMode) => void;
-  panelOpacity: number;
-  onPanelOpacityChange: (v: number) => void;
   clockCollapsed: boolean;
   onSetClockCollapsed: (v: boolean) => void;
   weekCalendarCollapsed: boolean;
@@ -30,12 +28,21 @@ interface SettingsModalProps {
   onSetAutoSortByPriority: (v: boolean) => void;
   autoStart: boolean;
   onSetAutoStart: (v: boolean) => void;
+  closeToBall: boolean;
+  onSetCloseToBall: (v: boolean) => void;
   theme: ThemeId;
   onSetTheme: (t: ThemeId) => void;
-  reminderMode: "popup" | "system";
-  onSetReminderMode: (m: "popup" | "system") => void;
+  reminderMode: "popup" | "system" | "sound";
+  onSetReminderMode: (m: "popup" | "system" | "sound") => void;
   remindAdvanceMin: number;
   onSetRemindAdvanceMin: (v: number) => void;
+  dayBoundaryHour: number;
+  onSetDayBoundaryHour: (v: number) => void;
+  ballAdvUrgentH: number;
+  ballAdvImportantH: number;
+  ballAdvAttentionH: number;
+  ballAdvNormalH: number;
+  onSetBallAdv: (key: "ballAdvUrgentH" | "ballAdvImportantH" | "ballAdvAttentionH" | "ballAdvNormalH", v: number) => void;
   backgroundImage: string | null;
   backgroundImageDataUrl: string | null;
   onSetBackgroundImage: (v: string | null) => void;
@@ -52,12 +59,15 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-sky-400"
-        style={{ background: checked ? "#0ea5e9" : "var(--ln-theme-text-muted)" }}
+        className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ln-theme-accent)]"
+        style={{ background: checked ? "var(--ln-theme-accent)" : "var(--ln-theme-text-muted)" }}
       >
         <span
-          className="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
-          style={{ transform: checked ? "translateX(20px)" : "translateX(4px)" }}
+          className="inline-block h-4 w-4 transform rounded-full shadow transition-transform"
+          style={{
+            background: "var(--ln-theme-bg)",
+            transform: checked ? "translateX(20px)" : "translateX(4px)",
+          }}
         />
       </button>
     </label>
@@ -267,7 +277,7 @@ function NumberInput({
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
-            className="w-20 rounded-md border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] px-2 py-1 text-center text-sm outline-none focus-visible:outline-2 focus-visible:outline-sky-400"
+            className="w-20 rounded-md border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] px-2 py-1 text-center text-sm outline-none focus-visible:outline-2 focus-visible:outline-[var(--ln-theme-accent)]"
             style={{ color: "var(--ln-settings-text)" }}
           />
           {unit ? <span className="text-xs text-[var(--ln-settings-text-muted)]">{unit}</span> : null}
@@ -451,7 +461,7 @@ function EditableShortcutRow({
           <button
             type="button"
             onClick={() => setShortcut(shortcutKey, "")}
-            className="shrink-0 flex h-5 w-5 items-center justify-center rounded text-xs transition hover:bg-white/10"
+            className="shrink-0 flex h-5 w-5 items-center justify-center rounded text-xs transition hover:bg-[var(--ln-theme-surface-hover)]"
             style={{ color: "var(--ln-settings-text-muted)" }}
             title={clearLabel}
           >
@@ -471,7 +481,7 @@ function EditableShortcutRow({
                   ? "var(--ln-settings-text-secondary)"
                   : "var(--ln-settings-text-muted)",
             background: "var(--ln-theme-surface)",
-            border: `1px solid ${error ? "#f87171" : capturing ? "#0ea5e9" : "var(--ln-theme-border)"}`,
+            border: `1px solid ${error ? "#f87171" : capturing ? "var(--ln-theme-accent)" : "var(--ln-theme-border)"}`,
           }}
         >
           {error
@@ -742,7 +752,7 @@ function SyncSettings({ locale }: { locale: Locale }) {
             onClick={onSync}
             disabled={busy !== "" || !enabled}
             className="flex-1 rounded-md py-1.5 text-xs font-medium transition disabled:opacity-40"
-            style={{ background: "#0ea5e9", color: "white" }}
+            style={{ background: "var(--ln-theme-accent)", color: "var(--ln-theme-accent-contrast)" }}
           >
             {mk("syncNow")}
           </button>
@@ -898,8 +908,6 @@ export function SettingsModal({
   locale,
   localeMode,
   onSetLocaleMode,
-  panelOpacity,
-  onPanelOpacityChange,
   clockCollapsed,
   onSetClockCollapsed,
   weekCalendarCollapsed,
@@ -908,12 +916,21 @@ export function SettingsModal({
   onSetAutoSortByPriority,
   autoStart,
   onSetAutoStart,
+  closeToBall,
+  onSetCloseToBall,
   theme,
   onSetTheme,
   reminderMode,
   onSetReminderMode,
   remindAdvanceMin,
   onSetRemindAdvanceMin,
+  dayBoundaryHour,
+  onSetDayBoundaryHour,
+  ballAdvUrgentH,
+  ballAdvImportantH,
+  ballAdvAttentionH,
+  ballAdvNormalH,
+  onSetBallAdv,
   backgroundImage,
   backgroundImageDataUrl,
   onSetBackgroundImage,
@@ -983,7 +1000,7 @@ export function SettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--ln-theme-surface-hover)]"
             style={{ color: "var(--ln-settings-text-secondary)" }}
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -1006,61 +1023,6 @@ export function SettingsModal({
         ) : tab === "general" ? (
           <>
         <PriorityAppearanceSettings locale={locale} theme={theme} />
-
-        {/* 外观 */}
-        <section className="mb-5">
-          <div className="flex items-center gap-3">
-            <span style={{ color: "var(--ln-settings-text)", whiteSpace: "nowrap" }} className="text-sm shrink-0">
-              {mk("opacityLabel")}
-            </span>
-            <input
-              type="range"
-              min={15}
-              max={100}
-              value={Math.round(panelOpacity * 100)}
-              onChange={(e) => onPanelOpacityChange(Number(e.target.value) / 100)}
-              className="flex-1 h-5 rounded-full appearance-none cursor-pointer bg-transparent"
-              style={{
-                WebkitAppearance: "none",
-                appearance: "none" as React.CSSProperties["appearance"],
-              }}
-            />
-            <span className="text-xs w-8 text-right shrink-0" style={{ color: "var(--ln-settings-text-secondary)" }}>
-              {Math.round(panelOpacity * 100)}%
-            </span>
-          </div>
-          <style>{`
-            input[type="range"]::-webkit-slider-runnable-track {
-              height: 4px;
-              border-radius: 999px;
-              background: var(--ln-theme-text-muted);
-            }
-            input[type="range"]::-webkit-slider-thumb {
-              -webkit-appearance: none;
-              width: 14px;
-              height: 14px;
-              border-radius: 50%;
-              background: white;
-              margin-top: -5px;
-              box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-              cursor: pointer;
-            }
-            input[type="range"]::-moz-range-track {
-              height: 4px;
-              border-radius: 999px;
-              background: var(--ln-theme-text-muted);
-            }
-            input[type="range"]::-moz-range-thumb {
-              width: 14px;
-              height: 14px;
-              border-radius: 50%;
-              background: white;
-              border: none;
-              box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-              cursor: pointer;
-            }
-          `}</style>
-        </section>
 
         {/* 自定义背景图片 */}
         <section className="mb-5">
@@ -1139,6 +1101,16 @@ export function SettingsModal({
             onChange={onSetAutoStart}
             label={mk("autoStart")}
           />
+          <div className="mt-3">
+            <Switch
+              checked={closeToBall}
+              onChange={onSetCloseToBall}
+              label={mk("closeToBall")}
+            />
+            <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
+              {mk("closeToBallHint")}
+            </p>
+          </div>
         </section>
 
         {/* 分隔线 */}
@@ -1153,6 +1125,7 @@ export function SettingsModal({
             options={[
               { value: "popup" as const, label: mk("reminderModePopup") },
               { value: "system" as const, label: mk("reminderModeSystem") },
+              { value: "sound" as const, label: mk("reminderModeSound") },
             ]}
           />
         </section>
@@ -1168,16 +1141,52 @@ export function SettingsModal({
             max={1440}
           />
         </section>
+
+        {/* 每日刷新时间点（0-23 时） */}
+        <section className="mb-3">
+          <NumberInput
+            label={mk("dayBoundaryLabel")}
+            value={dayBoundaryHour}
+            onChange={onSetDayBoundaryHour}
+            unit={mk("dayBoundaryUnit")}
+            min={0}
+            max={23}
+          />
+          <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
+            {mk("dayBoundaryHint")}
+          </p>
+        </section>
+
+        {/* 悬浮球弹出提前量（小时） */}
+        <section className="mb-3">
+          <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--ln-settings-text)" }}>
+            {mk("ballAdvLabel")}
+          </p>
+          <div className="mb-3">
+            <NumberInput label={mk("ballAdvUrgent")} value={ballAdvUrgentH} onChange={(v) => onSetBallAdv("ballAdvUrgentH", v)} unit={mk("ballAdvUnit")} min={0} max={720} />
+          </div>
+          <div className="mb-3">
+            <NumberInput label={mk("ballAdvImportant")} value={ballAdvImportantH} onChange={(v) => onSetBallAdv("ballAdvImportantH", v)} unit={mk("ballAdvUnit")} min={0} max={720} />
+          </div>
+          <div className="mb-3">
+            <NumberInput label={mk("ballAdvAttention")} value={ballAdvAttentionH} onChange={(v) => onSetBallAdv("ballAdvAttentionH", v)} unit={mk("ballAdvUnit")} min={0} max={720} />
+          </div>
+          <div>
+            <NumberInput label={mk("ballAdvNormal")} value={ballAdvNormalH} onChange={(v) => onSetBallAdv("ballAdvNormalH", v)} unit={mk("ballAdvUnit")} min={0} max={720} />
+          </div>
+          <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
+            {mk("ballAdvHint")}
+          </p>
+        </section>
         <div className="mb-3" style={{ borderTop: `1px solid var(--ln-theme-border-light)` }} />
 
         {/* 主题 */}
         <section className="mb-3">
           <CustomSelect
             label={mk("themeLabel")}
-            value={theme}
+            value={(theme as string) === "glass" ? "dark" : theme}
             onChange={onSetTheme}
             options={[
-              { value: "glass" as const, label: mk("themeGlass") },
               { value: "dark" as const, label: mk("themeDark") },
               { value: "light" as const, label: mk("themeLight") },
             ]}

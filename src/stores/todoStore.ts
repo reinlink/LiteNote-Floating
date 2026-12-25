@@ -36,6 +36,15 @@ export interface TodoStoreActions {
   /** 提交编辑（blur / Enter 时调用）：写 DB */
   commitTodoEdit: (id: string) => void;
   deleteTodo: (id: string) => void;
+  /** 在父项下新建一条子/孙待办（最多三层），返回新条目 id */
+  addSubTodo: (parentId: string) => string | null;
+  /** 批量更新一条待办的字段（待办设置弹窗保存用） */
+  updateTodoFields: (
+    id: string,
+    fields: Partial<Pick<TodoItem, "text" | "note" | "colorId" | "pinned" | "dueDate" | "progress" | "isRecurring" | "recurrenceType" | "recurrenceConfig" | "reminderTimes">>,
+  ) => void;
+  /** 批量插入待办（根项 + 子/孙项，添加弹窗用） */
+  insertTodoItems: (items: TodoItem[]) => void;
   clearCompletedTodos: () => void;
   togglePinned: (id: string) => void;
   toggleCompleted: (id: string) => void;
@@ -66,6 +75,12 @@ export interface TodoStoreActions {
 function nextOrder(todos: TodoItem[]): number {
   if (todos.length === 0) return 1;
   return Math.max(...todos.map((x) => x.sortOrder)) + 1;
+}
+
+/** 收集 rootId 的全部后代（子 + 孙） */
+function descendantsOf(todos: TodoItem[], rootId: string): TodoItem[] {
+  const children = todos.filter((x) => x.parentId === rootId);
+  return children.flatMap((c) => [c, ...descendantsOf(todos, c.id)]);
 }
 
 // ──────────────── 异步 DB 写（带错误反馈） ────────────────
@@ -148,6 +163,8 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         recurrenceConfig: "",
         note: "",
         progress: 0,
+        parentId: "",
+        reminderTimes: [],
       };
       set({ draftTodo: { ...draftTodo, saving: true } });
       dbWrite(
@@ -187,10 +204,87 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
     },
 
     deleteTodo: (id) => {
-      set((s) => ({ todos: s.todos.filter((x) => x.id !== id) }));
+      // 本地同步级联移除（DB 侧级联在 SQL 中）
+      set((s) => {
+        const childIds = s.todos.filter((x) => x.parentId === id).map((x) => x.id);
+        const grandIds = s.todos.filter((x) => childIds.includes(x.parentId)).map((x) => x.id);
+        const kill = new Set([id, ...childIds, ...grandIds]);
+        return { todos: s.todos.filter((x) => !kill.has(x.id)) };
+      });
       dbWrite(
         removeTodo(id),
         "deleteTodo",
+        (msg) => set({ lastError: msg }),
+      );
+    },
+
+    addSubTodo: (parentId) => {
+      const { todos } = get();
+      const parent = todos.find((x) => x.id === parentId);
+      if (!parent) return null;
+      // 层级检查：顶层(0)→子(1)→孙(2)；孙级不能再加子级
+      const parentLevel =
+        parent.parentId === ""
+          ? 0
+          : todos.find((x) => x.id === parent.parentId)?.parentId === ""
+            ? 1
+            : 2;
+      if (parentLevel >= 2) return null;
+      const now = Date.now();
+      const item: TodoItem = {
+        id: crypto.randomUUID(),
+        text: "",
+        colorId: "none",
+        pinned: false,
+        completed: false,
+        completedTime: 0,
+        sortOrder: nextOrder(todos),
+        createTime: now,
+        updateTime: now,
+        dueDate: 0,
+        reminded: false,
+        isRecurring: false,
+        recurrenceType: "none",
+        recurrenceConfig: "",
+        note: "",
+        progress: 0,
+        parentId,
+        reminderTimes: [],
+      };
+      set((s) => ({ todos: [...s.todos, item] }));
+      dbWrite(
+        insertTodo(item),
+        "addSubTodo",
+        (msg) => set({ lastError: msg }),
+      );
+      return item.id;
+    },
+
+    updateTodoFields: (id, fields) => {
+      const now = Date.now();
+      let updated!: TodoItem;
+      set((s) => ({
+        todos: s.todos.map((x) => {
+          if (x.id !== id) return x;
+          updated = { ...x, ...fields, updateTime: now };
+          return updated;
+        }),
+      }));
+      if (updated) {
+        dbWrite(
+          updateTodo(updated),
+          "updateTodoFields",
+          (msg) => set({ lastError: msg }),
+        );
+      }
+    },
+
+    insertTodoItems: (items) => {
+      if (items.length === 0) return;
+      set((s) => ({ todos: [...s.todos, ...items] }));
+      dbWrite(
+        Promise.all(items.map((item) => insertTodo(item))).then(() => undefined),
+        "insertTodoItems",
         (msg) => set({ lastError: msg }),
       );
     },
@@ -226,6 +320,63 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
     toggleCompleted: (id) => {
       const target = get().todos.find((x) => x.id === id);
       if (!target) return;
+
+      // 子/孙待办：完成联动规则
+      //  - 标完成 → 其下全部子孙一并标完成（向下）
+      //  - 子孙全完成 → 各级祖先自动标完成（向上，逐级判定）
+      //  - 取消完成 → 仅改自身，祖先保持现状（直接标完成的组不被动回退）
+      if (target.parentId !== "") {
+        const now = Date.now();
+        const nextCompleted = !target.completed;
+        const changed: TodoItem[] = [];
+        set((s) => {
+          let next = s.todos.map((x) => {
+            if (x.id !== id) return x;
+            const patched: TodoItem = {
+              ...x,
+              completed: nextCompleted,
+              completedTime: nextCompleted ? now : 0,
+              updateTime: now,
+            };
+            changed.push(patched);
+            return patched;
+          });
+          if (nextCompleted) {
+            // 向下：子树内未完成的子孙全部标完成
+            const descIds = new Set(descendantsOf(next, id).map((d) => d.id));
+            next = next.map((x) => {
+              if (!descIds.has(x.id) || x.completed) return x;
+              const patched: TodoItem = { ...x, completed: true, completedTime: now, updateTime: now };
+              changed.push(patched);
+              return patched;
+            });
+          }
+          // 向上：从直接父项起逐级检查「全部子女完成」，是则该级自动完成并继续上探
+          let cursor = target.parentId;
+          while (cursor) {
+            const parent = next.find((x) => x.id === cursor);
+            if (!parent) break;
+            const siblings = next.filter((x) => x.parentId === parent.id);
+            const allKidsDone = siblings.length > 0 && siblings.every((x) => x.completed);
+            if (!allKidsDone || parent.completed) break;
+            const patched: TodoItem = { ...parent, completed: true, completedTime: now, updateTime: now };
+            changed.push(patched);
+            const pid = parent.id;
+            next = next.map((x) => (x.id === pid ? patched : x));
+            cursor = parent.parentId;
+          }
+          return { todos: next };
+        });
+        for (const item of changed) {
+          const snapshot = item;
+          dbWrite(
+            updateTodo(snapshot),
+            "toggleSubCompleted",
+            (msg) => set({ lastError: msg }),
+          );
+        }
+        return;
+      }
 
       // 循环待办：本体推进到下一轮，并在「已完成」下新增一条本轮完成记录
       if (target.isRecurring && !target.completed) {
@@ -503,6 +654,8 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         recurrenceConfig: "",
         note: original.note,
         progress: original.progress,
+        parentId: original.parentId ?? "",
+        reminderTimes: [],
       };
 
       // 插入到原条目后方，重排 sortOrder

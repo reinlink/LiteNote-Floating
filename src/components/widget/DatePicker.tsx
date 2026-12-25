@@ -273,7 +273,7 @@ export function DatePicker({
           </button>
           <button
             type="button"
-            className="rounded-lg bg-sky-500 px-3 py-1.5 text-sm text-white transition hover:bg-sky-600"
+            className="rounded-lg bg-[var(--ln-theme-accent)] px-3 py-1.5 text-sm text-[var(--ln-theme-accent-contrast)] transition hover:bg-[var(--ln-theme-accent-hover)]"
             onClick={handleConfirm}
           >
             {t(locale, "confirm")}

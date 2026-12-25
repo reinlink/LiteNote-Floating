@@ -131,13 +131,13 @@ function ListSelect({
             setOpen(false);
           }
         }}
-        className="flex w-full items-center justify-between gap-2 rounded border border-neutral-300 bg-white px-2 py-1.5 text-left text-sm text-neutral-900 transition-colors hover:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex w-full items-center justify-between gap-2 rounded border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] px-2 py-1.5 text-left text-sm text-[var(--ln-theme-text)] transition-colors hover:border-[var(--ln-theme-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ln-theme-accent)] disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <span className={selected ? "truncate" : "truncate text-neutral-400"}>
+        <span className={selected ? "truncate" : "truncate text-[var(--ln-theme-text-muted)]"}>
           {selected?.label ?? placeholder}
         </span>
         <svg
-          className={`h-3 w-3 shrink-0 text-neutral-500 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`h-3 w-3 shrink-0 text-[var(--ln-theme-text-muted)] transition-transform ${open ? "rotate-180" : ""}`}
           viewBox="0 0 12 12"
           fill="none"
           aria-hidden="true"
@@ -152,7 +152,7 @@ function ListSelect({
             ref={listRef}
             role="listbox"
             style={popStyle}
-            className="overflow-y-auto rounded-lg border border-neutral-200 bg-white p-1 shadow-xl"
+            className="overflow-y-auto rounded-lg border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] p-1 shadow-xl"
           >
             {options.map((option) => (
               <button
@@ -166,8 +166,8 @@ function ListSelect({
                 }}
                 className={`w-full rounded px-2 py-1.5 text-left text-sm transition-colors ${
                   option.value === value
-                    ? "bg-sky-50 text-sky-800"
-                    : "text-neutral-800 hover:bg-neutral-100"
+                    ? "bg-[var(--ln-theme-accent-soft-bg)] text-[var(--ln-theme-accent)]"
+                    : "text-[var(--ln-theme-text)] hover:bg-[var(--ln-theme-surface-hover)]"
                 }`}
               >
                 {option.label}
@@ -250,8 +250,8 @@ export function ListDialog({ action, locale, list, lists, todoId, initialSourceI
     }
   }
 
-  const field = "mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm text-neutral-900";
-  const secondaryButton = "rounded bg-neutral-200 px-3 py-1.5 text-sm text-neutral-800 hover:bg-neutral-300";
+  const field = "mt-1 w-full rounded border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] px-2 py-1.5 text-sm text-[var(--ln-theme-text)]";
+  const secondaryButton = "rounded bg-[var(--ln-theme-surface-hover)] px-3 py-1.5 text-sm text-[var(--ln-theme-text)] hover:bg-[var(--ln-theme-surface-active)]";
 
   return (
     <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/40" onClick={busy ? undefined : onClose}>
@@ -259,24 +259,24 @@ export function ListDialog({ action, locale, list, lists, todoId, initialSourceI
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="mx-4 max-h-[calc(100%-16px)] w-full max-w-xs overflow-y-auto rounded-xl bg-white p-4 text-neutral-900 shadow-xl"
+        className="mx-4 max-h-[calc(100%-16px)] w-full max-w-xs overflow-y-auto rounded-xl bg-[var(--ln-theme-surface)] p-4 text-[var(--ln-theme-text)] shadow-xl"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}
         onSubmit={submit}
       >
         <h2 className="mb-3 text-sm font-semibold">{title}</h2>
         {needsName ? (
-          <label className="block text-xs text-neutral-600">
+          <label className="block text-xs text-[var(--ln-theme-text-secondary)]">
             {t(locale, "listName")}
             <input className={field} autoFocus required value={name} onChange={(event) => setName(event.target.value)} />
           </label>
         ) : null}
         {action === "delete-transfer" && selectedSource ? (
-          <p className="mb-3 text-xs text-neutral-600">{selectedSource.name || t(locale, "appName")}</p>
+          <p className="mb-3 text-xs text-[var(--ln-theme-text-secondary)]">{selectedSource.name || t(locale, "appName")}</p>
         ) : null}
         {action === "delete-any" ? (
           <div className="mb-3">
-            <span className="block text-xs text-neutral-600">{t(locale, "listToDelete")}</span>
+            <span className="block text-xs text-[var(--ln-theme-text-secondary)]">{t(locale, "listToDelete")}</span>
             <ListSelect
               autoFocus
               value={sourceId}
@@ -296,11 +296,11 @@ export function ListDialog({ action, locale, list, lists, todoId, initialSourceI
           </div>
         ) : null}
         {deleting && hasTodos !== undefined ? (
-          <p className="mb-2 text-sm text-neutral-700">{t(locale, hasTodos ? "deleteListWithTodos" : "deleteEmptyList")}</p>
+          <p className="mb-2 text-sm text-[var(--ln-theme-text-secondary)]">{t(locale, hasTodos ? "deleteListWithTodos" : "deleteEmptyList")}</p>
         ) : null}
         {needsTarget ? (
           <div>
-            <span className="block text-xs text-neutral-600">{t(locale, "destinationList")}</span>
+            <span className="block text-xs text-[var(--ln-theme-text-secondary)]">{t(locale, "destinationList")}</span>
             <ListSelect
               autoFocus={action !== "delete-any"}
               value={targetId}
@@ -321,7 +321,7 @@ export function ListDialog({ action, locale, list, lists, todoId, initialSourceI
           </button>
           <button
             type="submit"
-            className="rounded bg-sky-700 px-3 py-1.5 text-sm text-white hover:bg-sky-800 disabled:opacity-50"
+            className="rounded bg-[var(--ln-theme-accent)] px-3 py-1.5 text-sm text-[var(--ln-theme-accent-contrast)] hover:bg-[var(--ln-theme-accent-hover)] disabled:opacity-50"
             disabled={!canSubmit}
           >
             {t(locale, deleting ? "deleteList" : "confirm")}

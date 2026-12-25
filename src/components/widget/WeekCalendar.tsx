@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import type { Locale } from "@/i18n";
 import type { TodoItem } from "@/types/todo";
+import { useSettingsStore } from "@/stores/settingsStore";
+import { useNow } from "@/hooks/useNow";
 
 interface WeekCalendarProps {
   locale: Locale;
@@ -71,8 +73,6 @@ function DayCell({
 
   const textColor = isOver
     ? "var(--ln-theme-text)"
-    : selected
-      ? "var(--ln-theme-text)"
       : isToday
         ? "var(--ln-theme-today)"
         : "var(--ln-theme-text-secondary)";
@@ -86,26 +86,22 @@ function DayCell({
         "relative flex flex-col items-center justify-center",
         "flex-1 max-w-[52px] h-14 rounded-lg text-xs transition",
         isOver
-          ? "bg-sky-500/30 ring-1 ring-sky-400/50 scale-105"
+          ? "bg-[var(--ln-theme-accent-soft-bg)] ring-1 ring-[var(--ln-theme-accent)] scale-105"
           : selected
-            ? "bg-white/12 ring-1 ring-white/10"
-            : isToday
-              ? "bg-white/[0.06]"
-              : "hover:bg-white/[0.04]",
+            ? "ring-2 ring-[var(--ln-theme-text-secondary)]"
+            : "hover:bg-[var(--ln-theme-surface-hover)]",
       ].join(" ")}
       style={{ color: textColor }}
     >
       {/* 星期 */}
       <span className={`leading-none text-[11px] ${
-        selected || isToday ? "font-medium" : ""
+        isToday ? "font-medium" : ""
       }`}>
         {label}
       </span>
 
       {/* 日期 MM-DD */}
-      <span className={`mt-1 text-[11px] leading-none ${
-        selected ? "font-semibold" : "font-normal"
-      }`}>
+      <span className="mt-1 text-[11px] leading-none font-normal">
         {fmtMMDD(ts)}
       </span>
 
@@ -126,7 +122,18 @@ export function WeekCalendar({
   onSelectDate,
 }: WeekCalendarProps) {
   const [weekOffset, setWeekOffset] = useState(0);
-  const todayStart = startOfDay(Date.now());
+  const dayBoundaryHour = useSettingsStore((s) => s.dayBoundaryHour);
+  // 随时间跳动重算，跨过刷新点/自然日时自动切换「今天」
+  const nowTick = useNow(60_000);
+
+  // 「今天」按自定义刷新时间点判定：未到设定点仍算前一天（仅影响日历表现）
+  const todayStart = useMemo(() => {
+    const now = new Date(nowTick);
+    const shifted = new Date(
+      now.getTime() - (now.getHours() < dayBoundaryHour ? 86_400_000 : 0),
+    );
+    return startOfDay(shifted.getTime());
+  }, [dayBoundaryHour, nowTick]);
 
   // 当前展示周的起始时间（周一 00:00:00）
   const weekMonday = useMemo(() => {
@@ -174,7 +181,7 @@ export function WeekCalendar({
 
   // 箭头按钮样式
   const arrowBtn =
-    "flex h-8 w-6 shrink-0 items-center justify-center rounded-md transition hover:bg-white/8";
+    "flex h-8 w-6 shrink-0 items-center justify-center rounded-md transition hover:bg-[var(--ln-theme-surface-hover)]";
   const arrowColor = "var(--ln-theme-text-secondary)";
 
   return (
@@ -229,7 +236,7 @@ export function WeekCalendar({
       {!isCurrentWeek ? (
         <button
           type="button"
-          className="shrink-0 rounded-md px-1.5 py-1 text-[11px] transition hover:bg-white/8"
+          className="shrink-0 rounded-md px-1.5 py-1 text-[11px] transition hover:bg-[var(--ln-theme-surface-hover)]"
           style={{ color: "var(--ln-theme-text-muted)" }}
           onClick={() => {
             setWeekOffset(0);

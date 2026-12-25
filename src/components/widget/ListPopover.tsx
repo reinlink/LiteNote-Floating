@@ -190,7 +190,7 @@ export function ListPopover({
       ref={popRef}
       role="menu"
       style={style}
-      className="flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white/95 p-1.5 shadow-2xl backdrop-blur"
+      className="flex flex-col overflow-hidden rounded-xl border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] p-1.5 shadow-2xl"
     >
       <div className="min-h-0 overflow-y-auto overscroll-y-contain">
         {lists.map((list) => {
@@ -199,7 +199,7 @@ export function ListPopover({
           return (
             <div
               key={list.id}
-              className="group flex items-center gap-1 rounded-lg px-1 py-0.5 hover:bg-neutral-100"
+              className="group flex items-center gap-1 rounded-lg px-1 py-0.5 hover:bg-[var(--ln-theme-surface-hover)]"
             >
               {renaming ? (
                 <input
@@ -207,7 +207,7 @@ export function ListPopover({
                   value={renameDraft}
                   disabled={busy}
                   aria-label={mk("listName")}
-                  className="min-w-0 flex-1 rounded border border-sky-300 px-1.5 py-1 text-xs text-neutral-900 outline-none"
+                  className="min-w-0 flex-1 rounded border border-[var(--ln-theme-accent)] px-1.5 py-1 text-xs text-[var(--ln-theme-text)] outline-none"
                   onChange={(event) => setRenameDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -231,11 +231,11 @@ export function ListPopover({
                   aria-checked={current}
                   disabled={busy}
                   onClick={() => onSelect(list.id)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-xs text-neutral-800"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-xs text-[var(--ln-theme-text)]"
                 >
                   <span className="min-w-0 flex-1 truncate">{displayName(list)}</span>
                   {current ? (
-                    <svg className="h-3 w-3 shrink-0 text-sky-600" viewBox="0 0 16 16" fill="none" aria-hidden>
+                    <svg className="h-3 w-3 shrink-0 text-[var(--ln-theme-accent)]" viewBox="0 0 16 16" fill="none" aria-hidden>
                       <path d="m3 8 3.2 3.2L13 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   ) : null}
@@ -249,7 +249,7 @@ export function ListPopover({
                     aria-label={mk("renameList")}
                     disabled={busy}
                     onClick={() => startRename(list)}
-                    className="flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800"
+                    className="flex h-6 w-6 items-center justify-center rounded text-[var(--ln-theme-text-muted)] hover:bg-[var(--ln-theme-surface-hover)] hover:text-[var(--ln-theme-text)]"
                   >
                     <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
                       <path d="M11.2 2.4 13.6 4.8 5.6 12.8l-3 .6.6-3 8-8Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
@@ -262,7 +262,7 @@ export function ListPopover({
                       aria-label={mk("deleteList")}
                       disabled={busy}
                       onClick={() => void removeList(list)}
-                      className="flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-red-50 hover:text-red-600"
+                      className="flex h-6 w-6 items-center justify-center rounded text-[var(--ln-theme-text-muted)] hover:bg-red-50 hover:text-red-600"
                     >
                       <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
                         <path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8h4.8l.6-8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
@@ -276,7 +276,7 @@ export function ListPopover({
         })}
       </div>
 
-      <div className="mt-1 shrink-0 border-t border-neutral-200 pt-1">
+      <div className="mt-1 shrink-0 border-t border-[var(--ln-theme-border)] pt-1">
         {creating ? (
           <div className="flex items-center gap-1 px-1">
             <input
@@ -285,7 +285,7 @@ export function ListPopover({
               disabled={busy}
               aria-label={mk("listName")}
               placeholder={mk("listName")}
-              className="min-w-0 flex-1 rounded border border-sky-300 px-1.5 py-1 text-xs text-neutral-900 outline-none"
+              className="min-w-0 flex-1 rounded border border-[var(--ln-theme-accent)] px-1.5 py-1 text-xs text-[var(--ln-theme-text)] outline-none"
               onChange={(event) => setCreateName(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -314,7 +314,7 @@ export function ListPopover({
               setCreating(true);
               setRenamingId(null);
             }}
-            className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
+            className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-hover)] hover:text-[var(--ln-theme-text)]"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
               <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

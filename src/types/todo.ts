@@ -47,4 +47,8 @@ export interface TodoItem {
   note: string;
   /** 完成进度 0-100，0 表示不启用进度 */
   progress: number;
+  /** 父待办 id；空串表示顶层（最多三级：顶层→子→孙） */
+  parentId: string;
+  /** 独立提醒时间点（毫秒时间戳数组，可多个；到点播放提示音后移除） */
+  reminderTimes: number[];
 }

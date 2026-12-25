@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use tauri::{
     image::Image,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, LogicalPosition, Manager, PhysicalPosition, PhysicalRect, RunEvent, Runtime,
+    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalRect, RunEvent, Runtime,
     WebviewUrl, WebviewWindowBuilder,
 };
 #[cfg(target_os = "macos")]
@@ -22,7 +22,7 @@ mod webdav;
 mod widget_windows;
 
 /// 背景提醒轮询间隔
-const REMINDER_POLL_INTERVAL_SECS: u64 = 30;
+const REMINDER_POLL_INTERVAL_SECS: u64 = 5;
 
 /// 持久化窗口位置/大小（不含可见性，避免上次隐藏后被恢复成隐藏态导致「启动打不开」）
 fn window_persist_flags() -> StateFlags {
@@ -565,6 +565,13 @@ fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
                         );
                     }
                 }
+                "sound" => {
+                    // 提示音：发事件由前端播放
+                    let _ = app.emit(
+                        "reminder-sound",
+                        serde_json::json!({ "text": format_due_text(&row.text, row.due_date, now) }),
+                    );
+                }
                 _ => {
                     // 默认弹窗
                     show_reminder_window(app, row);
@@ -574,10 +581,44 @@ fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
         }
     }
 
-    // 2. 循环待办自动推进
+    // 2. 个体提醒时间点（reminder_times JSON 数组）：到点发提示音并移除该时间点
+    check_individual_reminders(app, &conn, now);
+
+    // 3. 循环待办自动推进
     if advance_recurring_todos(&conn, now) {
         webdav::queue_sync_after_write(app);
         lists::notify_todos(app, None);
+    }
+}
+
+/// 查询到点的个体提醒：发提示音事件给前端，并把已到点的时间从数组中移除
+fn check_individual_reminders<R: Runtime>(app: &AppHandle<R>, conn: &Connection, now: i64) {
+    let mut stmt = match conn.prepare(
+        "SELECT id, text, reminder_times FROM todos WHERE completed = 0 AND reminder_times != '' AND reminder_times != '[]'",
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[LiteNote] 个体提醒查询准备失败: {e}");
+            return;
+        }
+    };
+    let hits: Vec<(String, String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .map(|m| m.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+
+    for (id, text, times_json) in hits {
+        let parsed: Vec<i64> = serde_json::from_str(&times_json).unwrap_or_default();
+        let fired = parsed.iter().copied().filter(|t| *t <= now).count();
+        if fired == 0 {
+            continue;
+        }
+        let remaining: Vec<i64> = parsed.into_iter().filter(|t| *t > now).collect();
+        let _ = conn.execute(
+            "UPDATE todos SET reminder_times = ?2 WHERE id = ?1",
+            rusqlite::params![id, serde_json::to_string(&remaining).unwrap_or_else(|_| "[]".to_string())],
+        );
+        let _ = app.emit("reminder-sound", serde_json::json!({ "text": text }));
     }
 }
 

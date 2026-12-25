@@ -9,8 +9,6 @@ interface FooterBarProps {
   onClearClick: () => void;
   /** 无已完成项时禁用清除按钮 */
   clearCompletedDisabled?: boolean;
-  /** 面板透明度 */
-  opacity?: number;
 }
 
 export function FooterBar({
@@ -19,7 +17,6 @@ export function FooterBar({
   onExport,
   onClearClick,
   clearCompletedDisabled = false,
-  opacity = 1,
 }: FooterBarProps) {
   const mk = (key: MessageKey) => t(locale, key);
 
@@ -33,13 +30,12 @@ export function FooterBar({
 
   return (
     <footer className="relative shrink-0" data-tauri-no-drag>
-      {/* 背景层（受透明度影响） */}
+      {/* 背景层 */}
       <div
         className="absolute inset-0 z-0"
         style={{
           borderTop: `1px solid var(--ln-theme-border)`,
           background: "var(--ln-theme-surface)",
-          opacity,
         }}
       />
       {/* 内容层（文字清晰） */}

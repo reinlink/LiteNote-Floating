@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -20,11 +20,12 @@ import {
 import { resolveLocale, t } from "@/i18n";
 import { AboutModal } from "./AboutModal";
 import { useWidgetActions } from "@/hooks/useWidgetActions";
-import { useFocusWindowSize } from "@/hooks/useFocusWindowSize";
+import { useWidgetBallSize } from "@/hooks/useWidgetBallSize";
+import { WidgetBall } from "./WidgetBall";
 import { useTodoWindowDrag } from "@/hooks/useTodoWindowDrag";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
-import type { TodoColorId, TodoItem } from "@/types/todo";
+import type { TodoItem } from "@/types/todo";
 import { generateExportContent, saveTxt } from "@/lib/exportTodos";
 import { db } from "@/lib/db";
 import { currentListId, LIST_DIALOG_EVENT, LISTS_EVENT, type TodoListInfo } from "@/lib/lists";
@@ -35,10 +36,9 @@ import { FooterBar } from "./FooterBar";
 import { HeaderBar } from "./HeaderBar";
 import { RecurrencePicker } from "./RecurrencePicker";
 import { SettingsModal } from "./SettingsModal";
-import { TodoContextMenu } from "./TodoContextMenu";
+import { TodoComposerModal, type ComposerTarget } from "./TodoComposerModal";
 import { TodoList } from "./TodoList";
 import { WeekCalendar } from "./WeekCalendar";
-import { FocusDragHandle } from "./FocusDragHandle";
 import { ListDialog, type ListAction } from "./ListDialog";
 
 /** 获取指定时间戳当天的开始时间（00:00:00） */
@@ -61,8 +61,6 @@ export function WidgetShell() {
   const backgroundImage = useSettingsStore((s) => s.backgroundImage);
   const backgroundImageDataUrl = useSettingsStore((s) => s.backgroundImageDataUrl);
   const setBackgroundImage = useSettingsStore((s) => s.setBackgroundImage);
-  const panelOpacity = useSettingsStore((s) => s.panelOpacity);
-  const setPanelOpacity = useSettingsStore((s) => s.setPanelOpacity);
   const localeMode = useSettingsStore((s) => s.localeMode);
   const setLocaleMode = useSettingsStore((s) => s.setLocaleMode);
   const clockCollapsed = useSettingsStore((s) => s.clockCollapsed);
@@ -78,8 +76,18 @@ export function WidgetShell() {
   const reminderMode = useSettingsStore((s) => s.reminderMode);
   const setReminderMode = useSettingsStore((s) => s.setReminderMode);
   const remindAdvanceMin = useSettingsStore((s) => s.remindAdvanceMin);
+  const dayBoundaryHour = useSettingsStore((s) => s.dayBoundaryHour);
+  const setDayBoundaryHour = useSettingsStore((s) => s.setDayBoundaryHour);
+  const ballAdvUrgentH = useSettingsStore((s) => s.ballAdvUrgentH);
+  const ballAdvImportantH = useSettingsStore((s) => s.ballAdvImportantH);
+  const ballAdvAttentionH = useSettingsStore((s) => s.ballAdvAttentionH);
+  const ballAdvNormalH = useSettingsStore((s) => s.ballAdvNormalH);
+  const setBallAdvanceHours = useSettingsStore((s) => s.setBallAdvanceHours);
   const setRemindAdvanceMin = useSettingsStore((s) => s.setRemindAdvanceMin);
   const focusMode = useSettingsStore((s) => s.focusMode);
+  const setFocusMode = useSettingsStore((s) => s.setFocusMode);
+  const closeToBall = useSettingsStore((s) => s.closeToBall);
+  const setCloseToBall = useSettingsStore((s) => s.setCloseToBall);
   const settingsInitialized = useSettingsStore((s) => s.initialized);
   const lastSettingsError = useSettingsStore((s) => s.lastError);
   const clearSettingsError = useSettingsStore((s) => s.clearError);
@@ -99,6 +107,19 @@ export function WidgetShell() {
   // 待办视图筛选：进行中 / 已完成
   const [todoView, setTodoView] = useState<"active" | "completed">("active");
   const [showSettings, setShowSettings] = useState(false);
+  // 待办设置/添加弹窗（P5+P6：取代右键菜单与快捷草稿输入）
+  const [composer, setComposer] = useState<ComposerTarget | null>(null);
+  // 球 → 主界面的 clip-path 解锁展开动画开关
+  const [ballReveal, setBallReveal] = useState(false);
+  // 主界面 → 球的收回动画：closing 期间主界面继续挂载播放收合 clip
+  const [closing, setClosing] = useState(false);
+  const prevFocusRef = useRef<boolean>(focusMode);
+  if (prevFocusRef.current !== focusMode) {
+    const was = prevFocusRef.current;
+    prevFocusRef.current = focusMode;
+    if (was === false && focusMode === true) setClosing(true);
+  }
+  const mainVisible = !focusMode || closing;
   const [showAbout, setShowAbout] = useState(false);
 
   const onReceiveTodo = useCallback(({ completed, dueDate }: Pick<TodoItem, "completed" | "dueDate">) => {
@@ -169,19 +190,13 @@ export function WidgetShell() {
     return () => { disposed = true; cleanups.forEach((unlisten) => unlisten()); };
   }, []);
 
-  const noop = useCallback(() => {}, []);
-  const noopContextMenu = useCallback((_e: React.MouseEvent, _id: string) => {}, []);
-  const noopChangeText = useCallback((_id: string, _text: string) => {}, []);
 
   // 背景基础层：始终绘制主题渐变（保证任何情况下样式不塌）
   const bgLayerStyle: React.CSSProperties = useMemo(
     () => ({
-      opacity: panelOpacity,
       background: "var(--ln-theme-bg)",
-      backdropFilter: "var(--ln-theme-backdrop)",
-      WebkitBackdropFilter: "var(--ln-theme-backdrop)",
     }),
-    [panelOpacity],
+    [],
   );
 
   // 自定义背景图片覆盖层：以 DataURL 渲染（不依赖资源协议/不受路径字符影响）
@@ -198,10 +213,8 @@ export function WidgetShell() {
     todos,
     draftTodo,
     completedCount,
-    menuTodo,
     selectedId,
     editingId,
-    menu,
     confirmClear,
     confirmDeleteId,
     dueDatePickerFor,
@@ -209,14 +222,16 @@ export function WidgetShell() {
     copyToPickerFor,
     openNoteForId,
     setOpenNoteForId,
-    setMenu,
     setConfirmClear,
     setConfirmDeleteId,
-    startTodoDraft,
     updateTodoDraft,
     commitTodoDraft,
     handleSelect,
+    handleEdit,
     handleContextMenu,
+    toggleExpand,
+    expandedIds,
+    handleClearSelection,
     handleEndEdit,
     handleClearCompleted,
     handleDeleteOne,
@@ -229,7 +244,6 @@ export function WidgetShell() {
     updateTodoText,
     toggleCompleted,
     reorderTodos,
-    menuActions,
   } = useWidgetActions(locale);
 
   const focusActiveTodos = useMemo(
@@ -237,15 +251,15 @@ export function WidgetShell() {
     [todos],
   );
 
-  useFocusWindowSize(focusMode, focusActiveTodos.length, settingsInitialized);
+  useWidgetBallSize(focusMode, settingsInitialized);
 
-  // 进入专注模式时关闭编辑态与右键菜单
+  // 进入专注模式时关闭编辑态与弹窗
   useEffect(() => {
     if (!focusMode) return;
-    setMenu(null);
+    setComposer(null);
     handleEndEdit();
     commitTodoDraft();
-  }, [focusMode, setMenu, handleEndEdit, commitTodoDraft]);
+  }, [focusMode, handleEndEdit, commitTodoDraft]);
 
   // 当前拖拽中的待办 id（用于 DragOverlay）
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -304,11 +318,11 @@ export function WidgetShell() {
     setPendingDeleteListId(null);
   }, [pendingDeleteListId]);
 
-  // 添加待办时，若当前选中了日期则自动附上截止时间（当天 23:59:59）
+  // 添加待办：打开添加弹窗；若周日历选中了日期则预填截止时间（当天 23:59:59）
   const handleAddWithDate = useCallback(() => {
     setTodoView("active");
-    startTodoDraft(selectedDate !== null ? endOfDay(selectedDate) : undefined);
-  }, [startTodoDraft, selectedDate]);
+    setComposer({ mode: "create", defaultDueDate: selectedDate !== null ? endOfDay(selectedDate) : undefined });
+  }, [selectedDate]);
 
   // 导出待办
   const handleExport = useCallback(() => {
@@ -387,7 +401,7 @@ export function WidgetShell() {
   return (
     <>
       {isDropTarget ? (
-        <div aria-hidden className="pointer-events-none absolute inset-0 z-[190] ring-2 ring-inset ring-sky-400" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-[190] ring-2 ring-inset ring-[var(--ln-theme-accent)]" />
       ) : null}
       {/* Toast 提示（底部居中，错误优先） */}
       {(lastError || lastTodoSuccess) ? (
@@ -400,37 +414,25 @@ export function WidgetShell() {
         </div>
       ) : null}
 
-      {focusMode ? (
-        <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
-          {/* 透明背景层 */}
-          <div
-            className="pointer-events-none absolute inset-0 z-0"
-            style={bgLayerStyle}
-          >
-            {bgImageStyle ? <div className="absolute inset-0" style={bgImageStyle} /> : null}
-          </div>
-          {/* 内容层 - 文字永远清晰可见 */}
-          <div className="relative z-10 flex h-full min-h-0 w-full flex-col">
-            <FocusDragHandle title={listTitle} />
-            <TodoList
-              focusMode
-              autoSortByPriority={autoSortByPriority}
-              locale={locale}
-              todos={focusActiveTodos}
-              selectedId={null}
-              editingId={null}
-              emptyHint={`${t(locale, "focusEmptyHint")}\n${t(locale, "focusModeHint")}`}
-              onSelect={noop}
-              onContextMenu={noopContextMenu}
-              onChangeText={noopChangeText}
-              onEndEdit={noop}
-              onToggleCompleted={toggleCompleted}
-              onRequestDelete={noop}
-            />
-          </div>
+      {focusMode && !closing ? (
+        <div className="relative h-full min-h-0 w-full overflow-hidden">
+          <WidgetBall
+            locale={locale}
+            todos={focusActiveTodos}
+            onExpand={() => {
+              setBallReveal(true);
+              setFocusMode(false);
+            }}
+          />
         </div>
-      ) : (
-      <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
+      ) : mainVisible ? (
+      <div
+        className={"relative flex h-full min-h-0 w-full flex-col overflow-hidden" + (ballReveal ? " ln-ball-reveal" : closing ? " ln-ball-close" : "")}
+        onAnimationEnd={(e) => {
+          if (e.animationName === "ln-ball-reveal") setBallReveal(false);
+          else if (e.animationName === "ln-ball-close") setClosing(false);
+        }}
+      >
         {/* 透明背景层 */}
         <div
           className="pointer-events-none absolute inset-0 z-0"
@@ -457,7 +459,7 @@ export function WidgetShell() {
             setTransferListId(id);
             setListAction("delete-transfer");
           }}
-          onHide={handleHide}
+          onHide={closeToBall ? () => setFocusMode(true) : handleHide}
         />
 
         <DndContext
@@ -531,7 +533,14 @@ export function WidgetShell() {
                 : t(locale, "emptyHint")
             }
             onSelect={handleSelect}
-            onContextMenu={handleContextMenu}
+            onEdit={handleEdit}
+            expandedIds={expandedIds}
+            onToggleExpand={toggleExpand}
+            onClearSelection={handleClearSelection}
+            onContextMenu={(e, id) => {
+              handleContextMenu(e, id);
+              setComposer({ mode: "edit", id });
+            }}
             onChangeText={updateTodoText}
             onEndEdit={handleEndEdit}
             onToggleCompleted={toggleCompleted}
@@ -543,7 +552,7 @@ export function WidgetShell() {
           {/* 拖拽预览：显示待办内容 */}
           <DragOverlay dropAnimation={null}>
             {activeDragTodo ? (
-              <div className="rounded-lg bg-white/15 backdrop-blur-md px-3 py-2 text-sm text-white shadow-lg ring-1 ring-white/20 max-w-[200px] truncate">
+              <div className="rounded-lg px-3 py-2 text-sm shadow-lg ring-1 max-w-[200px] truncate" style={{ background: "var(--ln-theme-surface)", color: "var(--ln-theme-text)", boxShadow: "var(--ln-shadow-card)", borderColor: "var(--ln-theme-border)" }}>
                 {activeDragTodo.text || (locale === "zh-CN" ? "（空）" : "(empty)")}
               </div>
             ) : null}
@@ -556,7 +565,6 @@ export function WidgetShell() {
           onAdd={handleAddWithDate}
           onExport={handleExport}
           onClearClick={() => setConfirmClear(true)}
-          opacity={panelOpacity}
         />
 
         {/* 设置模态框 */}
@@ -565,8 +573,6 @@ export function WidgetShell() {
           locale={locale}
           localeMode={localeMode}
           onSetLocaleMode={setLocaleMode}
-          panelOpacity={panelOpacity}
-          onPanelOpacityChange={setPanelOpacity}
           clockCollapsed={clockCollapsed}
           onSetClockCollapsed={setClockCollapsed}
           weekCalendarCollapsed={weekCalendarCollapsed}
@@ -575,6 +581,8 @@ export function WidgetShell() {
           onSetAutoSortByPriority={setAutoSortByPriority}
           autoStart={autoStart}
           onSetAutoStart={setAutoStart}
+          closeToBall={closeToBall}
+          onSetCloseToBall={setCloseToBall}
           theme={theme}
           onSetTheme={setTheme}
           backgroundImage={backgroundImage}
@@ -584,6 +592,13 @@ export function WidgetShell() {
           onSetReminderMode={setReminderMode}
           remindAdvanceMin={remindAdvanceMin}
           onSetRemindAdvanceMin={setRemindAdvanceMin}
+          dayBoundaryHour={dayBoundaryHour}
+          onSetDayBoundaryHour={setDayBoundaryHour}
+          ballAdvUrgentH={ballAdvUrgentH}
+          ballAdvImportantH={ballAdvImportantH}
+          ballAdvAttentionH={ballAdvAttentionH}
+          ballAdvNormalH={ballAdvNormalH}
+          onSetBallAdv={setBallAdvanceHours}
           onClose={() => setShowSettings(false)}
         />
 
@@ -595,32 +610,19 @@ export function WidgetShell() {
         />
         </div>
         </div>
-      )}
+      ) : null}
 
-      {!focusMode && menu && menuTodo ? (
-        <TodoContextMenu
+      {!focusMode && composer ? (
+        <TodoComposerModal
+          target={composer}
           locale={locale}
-          x={menu.x}
-          y={menu.y}
-          completed={menuTodo.completed}
-          pinned={menuTodo.pinned}
-          dueDate={menuTodo.dueDate}
-          isRecurring={menuTodo.isRecurring}
-          onClose={() => setMenu(null)}
-          onPin={menuActions.onPin}
-          onToggleDone={menuActions.onToggleDone}
-          onPickColor={(c: TodoColorId) => menuActions.onPickColor(c)}
-          onPickDueDate={menuActions.onPickDueDate}
-          onOpenCustomDueDate={menuActions.onOpenCustomDueDate}
-          onClearDueDate={menuActions.onClearDueDate}
-          onSetRecurrence={menuActions.onSetRecurrence}
-          onClearRecurrence={menuActions.onClearRecurrence}
-          onCopyTo={menuActions.onCopyTo}
-          onMoveToList={destinations.length ? () => {
-            setMoveTodoId(menuTodo.id);
+          onClose={() => setComposer(null)}
+          canListActions={destinations.length > 0}
+          onListAction={(todoId) => {
+            setComposer(null);
+            setMoveTodoId(todoId);
             setListAction("move");
-          } : undefined}
-          onOpenNote={menuActions.onOpenNote}
+          }}
         />
       ) : null}
 

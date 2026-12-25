@@ -17,15 +17,19 @@ export interface SettingsState {
   weekCalendarCollapsed: boolean;
   autoSortByPriority: boolean;
   groupCompletedByWeek: boolean;
-  panelOpacity: number;
   localeMode: LocaleMode;
   alwaysOnTop: boolean;
   autoStart: boolean;
   theme: ThemeId;
   todoPriorityRingWidth: TodoPriorityRingWidth;
   todoPriorityColors: TodoPriorityColors;
-  reminderMode: "popup" | "system";
+  reminderMode: "popup" | "system" | "sound";
   remindAdvanceMin: number;
+  dayBoundaryHour: number;
+  ballAdvUrgentH: number;
+  ballAdvImportantH: number;
+  ballAdvAttentionH: number;
+  ballAdvNormalH: number;
   focusMode: boolean;
   fullWindowWidth: number;
   fullWindowHeight: number;
@@ -33,6 +37,7 @@ export interface SettingsState {
   shortcutFocusMode: string;
   shortcutPin: string;
   locked: boolean;
+  closeToBall: boolean;
   backgroundImage: string | null;
   /** 背景图片的 DataURL（仅内存渲染用，不持久化） */
   backgroundImageDataUrl: string | null;
@@ -43,7 +48,6 @@ export interface SettingsState {
 
 export interface SettingsActions {
   init: () => Promise<void>;
-  setPanelOpacity: (v: number) => void;
   setLocaleMode: (m: LocaleMode) => void;
   setClockCollapsed: (v: boolean) => void;
   setWeekCalendarCollapsed: (v: boolean) => void;
@@ -53,11 +57,14 @@ export interface SettingsActions {
   setAutoStart: (v: boolean) => void;
   setTheme: (t: ThemeId) => void;
   setTodoPriorityAppearance: (patch: TodoPriorityAppearancePatch) => void;
-  setReminderMode: (m: "popup" | "system") => void;
+  setReminderMode: (m: "popup" | "system" | "sound") => void;
   setRemindAdvanceMin: (v: number) => void;
+  setDayBoundaryHour: (v: number) => void;
+  setBallAdvanceHours: (key: "ballAdvUrgentH" | "ballAdvImportantH" | "ballAdvAttentionH" | "ballAdvNormalH", v: number) => void;
   setFocusMode: (v: boolean) => void;
   setShortcut: (key: ShortcutKey, value: string) => void;
   setLocked: (v: boolean) => void;
+  setCloseToBall: (v: boolean) => void;
   setBackgroundImage: (v: string | null) => void;
   /** 供外部同步调用：用 DB 最新值覆盖 store */
   reloadFromDb: () => Promise<void>;
@@ -127,17 +134,6 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
         const msg = e instanceof Error ? e.message : String(e);
         set({ lastError: `加载设置失败: ${msg}` });
       }
-    },
-
-    setPanelOpacity: (v) => {
-      const val = Math.min(1, Math.max(0.15, v));
-      set({ panelOpacity: val });
-      dbWrite(
-        saveSetting("panelOpacity", val),
-        "saveSetting(panelOpacity)",
-        (msg) => set({ lastError: msg }),
-        emitSettingsChanged,
-      );
     },
 
     setLocaleMode: (m) => {
@@ -272,6 +268,27 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
       );
     },
 
+    setDayBoundaryHour: (v) => {
+      const val = Math.min(23, Math.max(0, Math.floor(v || 0)));
+      set({ dayBoundaryHour: val });
+      dbWrite(
+        saveSetting("dayBoundaryHour", val),
+        "saveSetting(dayBoundaryHour)",
+        (msg) => set({ lastError: msg }),
+        emitSettingsChanged,
+      );
+    },
+    setBallAdvanceHours: (key, v) => {
+      const val = Math.min(720, Math.max(0, Math.floor(v || 0)));
+      set({ [key]: val } as Partial<SettingsState>);
+      dbWrite(
+        saveSetting(key, val),
+        `saveSetting(${key})`,
+        (msg) => set({ lastError: msg }),
+        emitSettingsChanged,
+      );
+    },
+
     setFocusMode: (v) => {
       set({ focusMode: v });
       invoke("set_focus_mode", { enabled: v }).catch((e) => {
@@ -311,6 +328,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
           emitSettingsChanged,
           );
           },
+
+    setCloseToBall: (v) => {
+      set({ closeToBall: v });
+      dbWrite(
+        saveSetting("closeToBall", v),
+        "saveSetting(closeToBall)",
+        (msg) => set({ lastError: msg }),
+        emitSettingsChanged,
+      );
+    },
 
           setBackgroundImage: (v) => {
           set({ backgroundImage: v });

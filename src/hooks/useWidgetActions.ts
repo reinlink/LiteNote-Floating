@@ -33,6 +33,7 @@ export function useWidgetActions(locale: Locale) {
   const duplicateTodo = useTodoStore((s) => s.duplicateTodo);
   const commitTodoEdit = useTodoStore((s) => s.commitTodoEdit);
   const setSuccess = useTodoStore((s) => s.setSuccess);
+  const addSubTodo = useTodoStore((s) => s.addSubTodo);
 
   // ── 本地 UI 状态 ──
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -44,6 +45,8 @@ export function useWidgetActions(locale: Locale) {
   const [recurrencePicker, setRecurrencePicker] = useState<RecurrencePickerState | null>(null);
   const [copyToPickerFor, setCopyToPickerFor] = useState<string | null>(null);
   const [openNoteForId, setOpenNoteForId] = useState<string | null>(null);
+  // 层级展开状态：父项 id → 是否展开（默认收起）
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   useWindowBlur(() => {
     setMenu(null);
@@ -63,7 +66,13 @@ export function useWidgetActions(locale: Locale) {
   );
 
   // ── 操作回调 ──
+  /** 单击：仅选中，不进入编辑（防误触） */
   const handleSelect = useCallback((id: string) => {
+    setSelectedId(id);
+  }, []);
+
+  /** 双击：选中并进入编辑 */
+  const handleEdit = useCallback((id: string) => {
     setSelectedId(id);
     setEditingId(id);
   }, []);
@@ -72,6 +81,26 @@ export function useWidgetActions(locale: Locale) {
     setSelectedId(id);
     setMenu({ id, x: e.clientX, y: e.clientY });
   }, []);
+
+  /** 点击列表空白处：取消选中与气泡 */
+  const handleClearSelection = useCallback(() => {
+    setSelectedId(null);
+    setOpenNoteForId(null);
+  }, []);
+
+  const toggleExpand = useCallback((id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }, []);
+
+  /** 在父项下新建子/孙项：进入编辑态并自动展开父项 */
+  const handleAddSubTodo = useCallback((parentId: string) => {
+    const id = addSubTodo(parentId);
+    if (id) {
+      setSelectedId(id);
+      setEditingId(id);
+      setExpandedIds((prev) => ({ ...prev, [parentId]: true }));
+    }
+  }, [addSubTodo]);
 
   const handleEndEdit = useCallback(() => {
     if (editingId) commitTodoEdit(editingId);
@@ -179,7 +208,12 @@ export function useWidgetActions(locale: Locale) {
     updateTodoDraft,
     commitTodoDraft,
     handleSelect,
+    handleEdit,
     handleContextMenu,
+    handleAddSubTodo,
+    toggleExpand,
+    expandedIds,
+    handleClearSelection,
     handleEndEdit,
     handleClearCompleted,
     handleDeleteOne,

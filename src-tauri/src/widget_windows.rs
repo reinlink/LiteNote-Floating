@@ -366,7 +366,7 @@ pub(crate) fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>, Strin
         let id = active_id(app);
         let focus = read_setting_bool(&conn, &window_key(&id, "focusMode"), false);
         let pin = read_setting_bool(&conn, &window_key(&id, "alwaysOnTop"), false);
-        check("tray_mode_focus", tr("专注模式", "Focus mode"), focus)?;
+        check("tray_mode_focus", tr("悬浮球", "Floating ball"), focus)?;
         check("tray_mode_manage", tr("完整模式", "Full mode"), !focus)?;
         check("tray_always_on_top", tr("窗口置顶", "Always on top"), pin)?;
         separator()?;

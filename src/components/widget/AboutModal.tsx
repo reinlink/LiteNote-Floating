@@ -51,7 +51,7 @@ export function AboutModal({ open, locale, onClose }: AboutModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--ln-theme-surface-hover)]"
             style={{ color: "var(--ln-theme-text-secondary)" }}
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

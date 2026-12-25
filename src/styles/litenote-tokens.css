@@ -1,5 +1,6 @@
 /**
  * 轻签（LiteNote）設計權杖 — 色彩、字體、圓角與動效
+ * v2：移除毛玻璃主题；暗色为默认基底；浅色分层纸感；暗色沉稳石墨+低调金点缀
  */
 :root {
   --ln-ink: #1a1a1a;
@@ -7,15 +8,13 @@
   --ln-mist: #f5f5f7;
   --ln-silver: #8e8e93;
 
-  /* 待办重要程度基色（黄 / 橙 / 红），由下方 --ln-todo-p-* 引用；其余优先级色已不在界面使用 */
+  /* 待办重要程度基色（黄 / 橙 / 红），由下方 --ln-todo-p-* 引用 */
   --ln-p0: #ff3b30;
   --ln-p1: #ff9500;
   --ln-p2: #ffcc00;
 
   /**
    * 待办「重要程度」色（与 TodoColorId 一一对应，由低到高）
-   * default → 普通；yellow → 注意（黄）；cyan → 重要（橙）；pink → 紧急（红）
-   * none：圆点/菜单在白底上可见；none-ink：列表正文在玻璃上保持高对比
    */
   --ln-todo-p-none: #cbd5e1;
   --ln-todo-p-none-ink: rgba(255, 255, 255, 0.94);
@@ -26,10 +25,13 @@
   --ln-modal-scrim: rgba(0, 0, 0, 0.4);
   --ln-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.08);
 
+  /* 圆角体系：窗口小圆角；对话框大圆角；控件中小圆角；列表行直角 */
+  --ln-radius-window: 6px;
+  --ln-radius-dialog: 14px;
   --ln-radius-card: 12px;
   --ln-radius-item: 8px;
-  /** 窗口 / WebView 根结点圆角（略小于原 16px） */
-  --ln-radius-window: 5px;
+  --ln-radius-control: 6px;
+  --ln-radius-pill: 9999px;
 
   --ln-font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -37,88 +39,69 @@
   --ln-ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ln-duration-item: 200ms;
   --ln-duration-window: 250ms;
-
-  /* 蓝玻璃小部件（SRS v2） */
-  --ln-glass-blur: 20px;
-  --ln-glass-bg: linear-gradient(
-    180deg,
-    rgba(95, 165, 205, 0.78) 0%,
-    rgba(45, 105, 145, 0.88) 100%
-  );
 }
 
 /* ══════════════════════════════════════════════════
    主题色彩变量
    ══════════════════════════════════════════════════ */
 
-/* 玻璃主题（默认） */
+/* 暗色主题（默认基底；旧 glass 值也落到这里） */
+:root,
+:root[data-theme="dark"],
 :root[data-theme="glass"],
 :root:not([data-theme]) {
-  --ln-theme-bg: var(--ln-glass-bg);
-  --ln-theme-backdrop: blur(var(--ln-glass-blur));
-  --ln-theme-surface: rgba(255, 255, 255, 0.08);
-  --ln-theme-surface-hover: rgba(255, 255, 255, 0.12);
-  --ln-theme-surface-active: rgba(255, 255, 255, 0.18);
-  --ln-theme-text: #ffffff;
-  --ln-theme-text-secondary: rgba(255, 255, 255, 0.55);
-  --ln-theme-text-muted: rgba(255, 255, 255, 0.35);
-  --ln-theme-border: rgba(255, 255, 255, 0.12);
-  --ln-theme-border-light: rgba(255, 255, 255, 0.08);
-  --ln-theme-today: rgba(253, 230, 138, 0.9);
-  --ln-theme-today-bg: rgba(255, 255, 255, 0.06);
-  --ln-theme-selected-bg: rgba(255, 255, 255, 0.12);
-  --ln-theme-header-border: rgba(255, 255, 255, 0.2);
-  --ln-theme-overlay: rgba(0, 0, 0, 0.4);
-  --ln-scrollbar-thumb: rgba(255, 255, 255, 0.28);
-  --ln-scrollbar-thumb-hover: rgba(255, 255, 255, 0.42);
-  --ln-theme-danger: #f87171;
-  --ln-theme-danger-hover: rgba(248, 113, 113, 0.18);
-}
-
-/* 深色主题 */
-:root[data-theme="dark"] {
-  --ln-theme-bg: #0f172a;
+  --ln-theme-bg: #17181c;
   --ln-theme-backdrop: none;
-  --ln-theme-surface: #1e293b;
-  --ln-theme-surface-hover: #334155;
-  --ln-theme-surface-active: #475569;
-  --ln-theme-text: #e2e8f0;
-  --ln-theme-text-secondary: #94a3b8;
-  --ln-theme-text-muted: #64748b;
-  --ln-theme-border: #334155;
-  --ln-theme-border-light: #1e293b;
-  --ln-theme-today: #4ade80;
-  --ln-theme-today-bg: rgba(74, 222, 128, 0.1);
-  --ln-theme-selected-bg: #334155;
-  --ln-theme-header-border: #334155;
-  --ln-theme-overlay: rgba(0, 0, 0, 0.5);
-  --ln-scrollbar-thumb: rgba(148, 163, 184, 0.45);
-  --ln-scrollbar-thumb-hover: rgba(148, 163, 184, 0.65);
-  --ln-theme-danger: #f87171;
-  --ln-theme-danger-hover: rgba(248, 113, 113, 0.16);
+  --ln-theme-surface: #1f2127;
+  --ln-theme-surface-hover: #262931;
+  --ln-theme-surface-active: #2e323b;
+  --ln-theme-text: #ecedf0;
+  --ln-theme-text-secondary: #a6acb6;
+  --ln-theme-text-muted: #70767f;
+  --ln-theme-border: #2b2e35;
+  --ln-theme-border-light: #23252b;
+  --ln-theme-today: #d3b26e;
+  --ln-theme-today-bg: rgba(211, 178, 110, 0.1);
+  --ln-theme-selected-bg: #2e323b;
+  --ln-theme-header-border: #2b2e35;
+  --ln-theme-overlay: rgba(8, 9, 11, 0.55);
+  --ln-scrollbar-thumb: rgba(236, 238, 241, 0.16);
+  --ln-scrollbar-thumb-hover: rgba(236, 238, 241, 0.3);
+  --ln-theme-danger: #e5484d;
+  --ln-theme-danger-hover: rgba(229, 72, 77, 0.16);
+  /* 强调色：暗色=金色点缀 */
+  --ln-theme-accent: #d3b26e;
+  --ln-theme-accent-hover: #c2a058;
+  --ln-theme-accent-contrast: #17181c;
+  --ln-theme-accent-soft-bg: rgba(211, 178, 110, 0.12);
 }
 
-/* 浅色主题 */
+/* 浅色主题：纸感底色 + 白色浮层卡片，靠层次而非纯平铺 */
 :root[data-theme="light"] {
-  --ln-theme-bg: #f8fafc;
+  --ln-theme-bg: #eef0f2;
   --ln-theme-backdrop: none;
   --ln-theme-surface: #ffffff;
-  --ln-theme-surface-hover: #f1f5f9;
-  --ln-theme-surface-active: #e2e8f0;
-  --ln-theme-text: #1e293b;
-  --ln-theme-text-secondary: #64748b;
-  --ln-theme-text-muted: #94a3b8;
-  --ln-theme-border: #e2e8f0;
-  --ln-theme-border-light: #f1f5f9;
-  --ln-theme-today: #16a34a;
-  --ln-theme-today-bg: rgba(22, 163, 74, 0.08);
-  --ln-theme-selected-bg: #e2e8f0;
-  --ln-theme-header-border: #e2e8f0;
-  --ln-theme-overlay: rgba(0, 0, 0, 0.1);
-  --ln-scrollbar-thumb: rgba(100, 116, 139, 0.35);
-  --ln-scrollbar-thumb-hover: rgba(100, 116, 139, 0.55);
-  --ln-theme-danger: #dc2626;
-  --ln-theme-danger-hover: rgba(220, 38, 38, 0.1);
+  --ln-theme-surface-hover: #f5f6f8;
+  --ln-theme-surface-active: #e9ebee;
+  --ln-theme-text: #1c1e22;
+  --ln-theme-text-secondary: #565d66;
+  --ln-theme-text-muted: #878e98;
+  --ln-theme-border: #dfe2e6;
+  --ln-theme-border-light: #e9ebee;
+  --ln-theme-today: #3232eb;
+  --ln-theme-today-bg: rgba(50, 50, 235, 0.08);
+  --ln-theme-selected-bg: #e6e9ec;
+  --ln-theme-header-border: #dfe2e6;
+  --ln-theme-overlay: rgba(20, 22, 26, 0.14);
+  --ln-scrollbar-thumb: rgba(86, 93, 102, 0.28);
+  --ln-scrollbar-thumb-hover: rgba(86, 93, 102, 0.45);
+  --ln-theme-danger: #c73e3e;
+  --ln-theme-danger-hover: rgba(199, 62, 62, 0.1);
+  /* 强调色：浅色=蓝紫点缀 */
+  --ln-theme-accent: #3232eb;
+  --ln-theme-accent-hover: #2828c9;
+  --ln-theme-accent-contrast: #ffffff;
+  --ln-theme-accent-soft-bg: rgba(50, 50, 235, 0.08);
 
   /* 浅色主题下加深待办颜色，提高圆点 / 完成标记对比度 */
   --ln-todo-p-none: #64748b;
@@ -132,10 +115,4 @@
   --ln-settings-text-secondary: var(--ln-theme-text-secondary);
   --ln-settings-text-muted: var(--ln-theme-text-muted);
   color: var(--ln-settings-text);
-}
-
-:root:is([data-theme="dark"], [data-theme="glass"], :not([data-theme])) .ln-settings-colors {
-  --ln-settings-text: var(--ln-cloud);
-  --ln-settings-text-secondary: var(--ln-cloud);
-  --ln-settings-text-muted: var(--ln-cloud);
 }

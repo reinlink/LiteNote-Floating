@@ -24,7 +24,7 @@ interface HeaderBarProps {
 }
 
 const iconBtn =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-100/50";
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition hover:bg-[var(--ln-theme-surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ln-theme-text-muted)]";
 const iconStyle = { color: "var(--ln-theme-text)" } as React.CSSProperties;
 
 export function HeaderBar({
@@ -60,7 +60,7 @@ export function HeaderBar({
         <button
           ref={listButtonRef}
           type="button"
-          className="min-w-0 truncate rounded px-1 py-1.5 text-left text-sm font-semibold hover:bg-white/20"
+          className="min-w-0 truncate rounded px-1 py-1.5 text-left text-sm font-semibold hover:bg-[var(--ln-theme-surface-hover)]"
           style={iconStyle}
           aria-label={`${title} · ${mk("manageLists")}`}
           aria-haspopup="menu"

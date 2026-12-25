@@ -46,6 +46,10 @@ struct Todo {
     progress: i64,
     #[serde(default = "default_list")]
     list_id: String,
+    #[serde(default)]
+    parent_id: String,
+    #[serde(default)]
+    reminder_times: String,
 }
 
 #[derive(Deserialize, PartialEq, Serialize)]
@@ -155,7 +159,7 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
     sort_lists(&mut lists);
     let mut stmt = conn.prepare(
         "SELECT id,text,completed,pinned,color_id,due_date,is_recurring,recurrence_type,
-           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id
+           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times
          FROM todos ORDER BY id",
     )?;
     let todos = stmt
@@ -177,6 +181,8 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
                 note: row.get(13)?,
                 progress: row.get(14)?,
                 list_id: row.get(15)?,
+                parent_id: row.get(16)?,
+                reminder_times: row.get(17)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -204,8 +210,8 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
 fn upsert_todo(conn: &Connection, todo: &Todo) -> rusqlite::Result<usize> {
     let changed = conn.execute(
         "INSERT INTO todos (id,text,completed,pinned,color_id,due_date,reminded,is_recurring,recurrence_type,
-           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id)
-         SELECT ?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16
+           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times)
+         SELECT ?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18
          WHERE NOT EXISTS (SELECT 1 FROM todo_deletions WHERE id=?1 AND deleted_at>=?10)
          ON CONFLICT(id) DO UPDATE SET text=excluded.text,completed=excluded.completed,pinned=excluded.pinned,
            color_id=excluded.color_id,due_date=excluded.due_date,
@@ -214,7 +220,7 @@ fn upsert_todo(conn: &Connection, todo: &Todo) -> rusqlite::Result<usize> {
            is_recurring=excluded.is_recurring,recurrence_type=excluded.recurrence_type,
            recurrence_config=excluded.recurrence_config,update_time=excluded.update_time,
            create_time=excluded.create_time,completed_time=excluded.completed_time,sort_order=excluded.sort_order,
-           note=excluded.note,progress=excluded.progress,list_id=excluded.list_id
+           note=excluded.note,progress=excluded.progress,list_id=excluded.list_id,parent_id=excluded.parent_id,reminder_times=excluded.reminder_times
          WHERE excluded.update_time>todos.update_time OR (excluded.update_time=todos.update_time AND
            (excluded.text,excluded.completed,excluded.pinned,excluded.color_id,excluded.due_date,
             excluded.is_recurring,excluded.recurrence_type,excluded.recurrence_config,excluded.create_time,
@@ -225,7 +231,7 @@ fn upsert_todo(conn: &Connection, todo: &Todo) -> rusqlite::Result<usize> {
         params![todo.id, todo.text, todo.completed, todo.pinned, todo.color_id.as_deref().unwrap_or("none"),
             todo.due_date, todo.is_recurring, todo.recurrence_type, todo.recurrence_config,
             todo.update_time, todo.create_time, todo.completed_time, todo.sort_order, todo.note, todo.progress,
-            todo.list_id],
+            todo.list_id, todo.parent_id, todo.reminder_times],
     )?;
     if changed != 0 {
         conn.execute("DELETE FROM todo_deletions WHERE id=?1", [&todo.id])?;

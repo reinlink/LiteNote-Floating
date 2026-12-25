@@ -90,19 +90,19 @@ export function TodoContextMenu({
   }, [onClose]);
 
   const item =
-    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-neutral-800 hover:bg-neutral-100";
+    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[var(--ln-theme-text)] hover:bg-[var(--ln-theme-surface-hover)]";
 
   const mk = (key: MessageKey) => t(locale, key);
 
   const dueLabel = dueDate > 0 ? formatDueDate(dueDate, locale === "en" ? "en" : "zh-CN") : null;
 
   const quickBtn =
-    "rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 transition";
+    "rounded-md border border-[var(--ln-theme-border)] px-2 py-1 text-xs text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-hover)] transition";
 
   return (
     <div
       ref={ref}
-      className="fixed z-[150] max-h-[calc(100%-8px)] min-w-[10rem] overflow-y-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-lg"
+      className="fixed z-[150] max-h-[calc(100%-8px)] min-w-[10rem] overflow-y-auto rounded-lg border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] py-1 shadow-lg"
       role="menu"
     >
       <button
@@ -133,14 +133,14 @@ export function TodoContextMenu({
         </button>
       ) : null}
 
-      <div className={completed ? "py-1" : "border-t border-neutral-100 py-1"}>
-        <div className="px-3 py-1 text-xs text-neutral-500">{mk("menuColor")}</div>
+      <div className={completed ? "py-1" : "border-t border-[var(--ln-theme-border-light)] py-1"}>
+        <div className="px-3 py-1 text-xs text-[var(--ln-theme-text-muted)]">{mk("menuColor")}</div>
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1">
           {TODO_COLOR_IMPORTANCE_ORDER.map((c) => (
             <button
               key={c}
               type="button"
-              className="h-7 w-7 rounded-full border border-neutral-300/90 shadow-sm ring-offset-1 ring-offset-white transition hover:ring-2 hover:ring-neutral-400/60 focus-visible:outline focus-visible:ring-2 focus-visible:ring-sky-400"
+              className="h-7 w-7 rounded-full border border-[var(--ln-theme-border)]/90 shadow-sm ring-offset-1 transition hover:ring-2 hover:ring-[var(--ln-theme-text-muted)] focus-visible:outline focus-visible:ring-2 focus-visible:ring-sky-400"
               style={{ background: colors[c] ?? todoDefaultColor(c) }}
               title={mk(TODO_COLOR_LABEL[c])}
               aria-label={mk(TODO_COLOR_LABEL[c])}
@@ -157,9 +157,9 @@ export function TodoContextMenu({
         <>
           {/* 截止时间：循环待办不显示（时间已由循环规则确定） */}
           {!isRecurring ? (
-            <div className="border-t border-neutral-100 py-1">
+            <div className="border-t border-[var(--ln-theme-border-light)] py-1">
               <div className="flex items-center justify-between px-3 py-1">
-                <span className="text-xs text-neutral-500">{mk("menuDueDate")}</span>
+                <span className="text-xs text-[var(--ln-theme-text-muted)]">{mk("menuDueDate")}</span>
                 {dueLabel ? (
                   <span className="text-xs text-sky-600">{dueLabel}</span>
                 ) : null}
@@ -224,8 +224,8 @@ export function TodoContextMenu({
           ) : null}
 
           {/* 循环规则 */}
-          <div className="border-t border-neutral-100 py-1">
-            <div className="px-3 py-1 text-xs text-neutral-500">{mk("menuRecurrence")}</div>
+          <div className="border-t border-[var(--ln-theme-border-light)] py-1">
+            <div className="px-3 py-1 text-xs text-[var(--ln-theme-text-muted)]">{mk("menuRecurrence")}</div>
             <div className="flex items-center gap-1.5 px-2 pb-1">
               {RECURRENCE_LABELS.map(({ type }) => (
                 <button
@@ -262,7 +262,7 @@ export function TodoContextMenu({
         </>
       ) : null}
 
-      <div className="border-t border-neutral-100">
+      <div className="border-t border-[var(--ln-theme-border-light)]">
         <button type="button" className={item} role="menuitem" onClick={() => { onCopyTo(); onClose(); }}>
           {mk("menuCopyTo")}
         </button>

@@ -28,7 +28,7 @@ export function flushTodoWrites(): Promise<unknown> {
 
 // ──────────────── 设置项默认值（单一真实来源） ────────────────
 
-export type ThemeId = "glass" | "dark" | "light";
+export type ThemeId = "dark" | "light";
 
 /** 所有设置项的默认值，作为唯一真实来源 */
 export const DEFAULT_SETTINGS = {
@@ -36,16 +36,22 @@ export const DEFAULT_SETTINGS = {
   weekCalendarCollapsed: true,
   autoSortByPriority: false,
   groupCompletedByWeek: true,
-  panelOpacity: 0.88,
   localeMode: "system" as LocaleMode,
   alwaysOnTop: false,
   autoStart: true,
-  theme: "glass" as ThemeId,
+  theme: "dark" as ThemeId,
   todoPriorityRingWidth: 1 as TodoPriorityRingWidth,
   todoPriorityColors: {} as TodoPriorityColors,
-  reminderMode: "popup" as "popup" | "system",
+  reminderMode: "popup" as "popup" | "system" | "sound",
   /** 提醒提前量（分钟），默认 15 分钟 */
   remindAdvanceMin: 15,
+  /** 每日刷新时间点（0-23 时）：未到该时刻仍算前一天；仅影响周日历等“今天”判定 */
+  dayBoundaryHour: 0,
+  /** 悬浮球弹出提前量（小时）：按重要程度，截止时间前 N 小时内弹出该待办 */
+  ballAdvUrgentH: 24,
+  ballAdvImportantH: 12,
+  ballAdvAttentionH: 6,
+  ballAdvNormalH: 3,
   focusMode: false,
   fullWindowWidth: 360,
   fullWindowHeight: 620,
@@ -54,6 +60,8 @@ export const DEFAULT_SETTINGS = {
   shortcutPin: "CmdOrCtrl+Shift+P",
   /** 锁定窗口：禁止通过顶栏/拖拽手柄移动整个悬浮窗口 */
   locked: false,
+  /** 关闭成悬浮球：开启后点顶栏 × 直接进入悬浮球模式（而非隐藏到托盘） */
+  closeToBall: false,
   /** 自定义背景图片（DataURL），为 null 时使用主题渐变 */
   backgroundImage: null,
   // WebDAV 同步（密码不在此处，由 Rust 端加密存储）
@@ -69,15 +77,19 @@ export interface AppSettings {
   readonly weekCalendarCollapsed: boolean;
   readonly autoSortByPriority: boolean;
   readonly groupCompletedByWeek: boolean;
-  readonly panelOpacity: number;
   readonly localeMode: LocaleMode;
   readonly alwaysOnTop: boolean;
   readonly autoStart: boolean;
   readonly theme: ThemeId;
   readonly todoPriorityRingWidth: TodoPriorityRingWidth;
   readonly todoPriorityColors: TodoPriorityColors;
-  readonly reminderMode: "popup" | "system";
+  readonly reminderMode: "popup" | "system" | "sound";
   readonly remindAdvanceMin: number;
+  readonly dayBoundaryHour: number;
+  readonly ballAdvUrgentH: number;
+  readonly ballAdvImportantH: number;
+  readonly ballAdvAttentionH: number;
+  readonly ballAdvNormalH: number;
   readonly focusMode: boolean;
   readonly fullWindowWidth: number;
   readonly fullWindowHeight: number;
@@ -85,6 +97,7 @@ export interface AppSettings {
   readonly shortcutFocusMode: string;
   readonly shortcutPin: string;
   readonly locked: boolean;
+  readonly closeToBall: boolean;
   readonly backgroundImage: string | null;
   readonly webdavEnabled: boolean;
   readonly webdavUrl: string;
@@ -93,6 +106,17 @@ export interface AppSettings {
 }
 
 // ──────────────── Todo CRUD ────────────────
+
+
+function parseReminderTimes(json: string | undefined): number[] {
+  if (!json) return [];
+  try {
+    const arr = JSON.parse(json);
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "number") : [];
+  } catch {
+    return [];
+  }
+}
 
 export async function loadTodos(): Promise<TodoItem[]> {
   await flushTodoWrites();
@@ -114,6 +138,8 @@ export async function loadTodos(): Promise<TodoItem[]> {
       recurrence_config: string;
       note: string;
       progress: number;
+      parent_id: string;
+      reminder_times: string;
     }>
   >(
     "SELECT * FROM todos WHERE list_id=$1 ORDER BY sort_order ASC, update_time DESC, id ASC",
@@ -136,6 +162,8 @@ export async function loadTodos(): Promise<TodoItem[]> {
     recurrenceConfig: r.recurrence_config ?? "",
     note: r.note ?? "",
     progress: r.progress ?? 0,
+    parentId: r.parent_id ?? "",
+    reminderTimes: parseReminderTimes(r.reminder_times),
   }));
 }
 
@@ -144,8 +172,8 @@ export function insertTodo(item: TodoItem): Promise<void> {
   return writeTodo(async () => {
     const result = await db.execute(
       `INSERT INTO todos (id,text,color_id,pinned,completed,completed_time,sort_order,
-         create_time,update_time,due_date,reminded,is_recurring,recurrence_type,recurrence_config,note,progress,list_id)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+         create_time,update_time,due_date,reminded,is_recurring,recurrence_type,recurrence_config,note,progress,list_id,parent_id,reminder_times)
+       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
        WHERE EXISTS (SELECT 1 FROM lists WHERE id=$17 AND deleted=0)`,
       [
         item.id,
@@ -165,6 +193,8 @@ export function insertTodo(item: TodoItem): Promise<void> {
         item.note,
         item.progress,
         listId,
+        item.parentId ?? "",
+        JSON.stringify(item.reminderTimes ?? []),
       ],
     );
     if (result.rowsAffected === 0) throw new Error("List is no longer available");
@@ -177,7 +207,7 @@ export function updateTodo(item: TodoItem): Promise<void> {
   return writeTodo(() => db.execute(
     `UPDATE todos SET text=$2,color_id=$3,pinned=$4,completed=$5,completed_time=$6,
        sort_order=$7,update_time=MAX($8,update_time+1),due_date=$9,reminded=$10,
-       is_recurring=$11,recurrence_type=$12,recurrence_config=$13,note=$14,progress=$15
+       is_recurring=$11,recurrence_type=$12,recurrence_config=$13,note=$14,progress=$15,parent_id=$17,reminder_times=$18
      WHERE id=$1 AND list_id=$16`,
     [
       item.id,
@@ -196,6 +226,8 @@ export function updateTodo(item: TodoItem): Promise<void> {
       item.note,
       item.progress,
       listId,
+      item.parentId ?? "",
+      JSON.stringify(item.reminderTimes ?? []),
     ],
   ));
 }
@@ -218,11 +250,19 @@ export function updateTodoOrders(
 }
 
 export function removeTodo(id: string): Promise<void> {
-  return writeTodo(() => db.execute("DELETE FROM todos WHERE id=$1 AND list_id=$2", [id, currentListId()]));
+  // 级联删除：自身 + 子级 + 孙级（最多三层）
+  return writeTodo(() => db.execute(
+    "DELETE FROM todos WHERE list_id=$2 AND (id=$1 OR parent_id=$1 OR parent_id IN (SELECT id FROM todos WHERE parent_id=$1 AND list_id=$2))",
+    [id, currentListId()],
+  ));
 }
 
 export function clearCompletedTodos(): Promise<void> {
-  return writeTodo(() => db.execute("DELETE FROM todos WHERE completed=1 AND list_id=$1", [currentListId()]));
+  // 仅清除顶层已完成项及其子孙；进行中父项下已勾选的子项不受影响
+  return writeTodo(() => db.execute(
+    "DELETE FROM todos WHERE list_id=$1 AND ((completed=1 AND parent_id='') OR parent_id IN (SELECT id FROM todos WHERE completed=1 AND parent_id='' AND list_id=$1))",
+    [currentListId()],
+  ));
 }
 
 // ──────────────── Settings CRUD ────────────────

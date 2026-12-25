@@ -151,15 +151,15 @@ export function RecurrencePicker({
   const btnBase =
     "inline-flex h-8 w-8 items-center justify-center rounded-md border text-sm transition";
   const btnActive =
-    `${btnBase} border-sky-400 bg-sky-100 text-sky-700`;
+    `${btnBase} border-[var(--ln-theme-accent)] bg-[var(--ln-theme-accent-soft-bg)] text-[var(--ln-theme-accent)]`;
   const btnNormal =
-    `${btnBase} border-neutral-300 text-neutral-700 hover:bg-neutral-100`;
+    `${btnBase} border-[var(--ln-theme-border)] text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-hover)]`;
   const btnBaseSm =
     "inline-flex h-7 w-full items-center justify-center rounded border text-xs transition";
   const btnActiveSm =
-    `${btnBaseSm} border-sky-400 bg-sky-100 text-sky-700`;
+    `${btnBaseSm} border-[var(--ln-theme-accent)] bg-[var(--ln-theme-accent-soft-bg)] text-[var(--ln-theme-accent)]`;
   const btnNormalSm =
-    `${btnBaseSm} border-neutral-300 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent`;
+    `${btnBaseSm} border-[var(--ln-theme-border)] text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-hover)] disabled:opacity-40 disabled:hover:bg-transparent`;
 
   const hourOptions = Array.from({ length: 24 }, (_, i) => i);
   const minOptions = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -170,17 +170,17 @@ export function RecurrencePicker({
       onClick={onCancel}
     >
       <div
-        className="mx-4 w-80 max-w-[22rem] rounded-xl border border-neutral-200 bg-white p-4 shadow-xl"
+        className="mx-4 w-80 max-w-[22rem] rounded-xl border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="mb-3 text-sm font-semibold text-neutral-900">
+        <h3 className="mb-3 text-sm font-semibold text-[var(--ln-theme-text)]">
           {mk(`recurTitle${recurrenceType.charAt(0).toUpperCase() + recurrenceType.slice(1)}` as MessageKey)}
         </h3>
 
         {/* 每周：星期多选 */}
         {recurrenceType === "weekly" ? (
           <div className="mb-3">
-            <div className="mb-1.5 text-xs text-neutral-500">{mk("recurPickDay")}</div>
+            <div className="mb-1.5 text-xs text-[var(--ln-theme-text-muted)]">{mk("recurPickDay")}</div>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5, 6, 0].map((d) => (
                 <button
@@ -199,19 +199,19 @@ export function RecurrencePicker({
         {/* 每月：日期多选网格 */}
         {recurrenceType === "monthly" ? (
           <div className="mb-3">
-            <div className="mb-1.5 flex items-center justify-between text-xs text-neutral-500">
+            <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--ln-theme-text-muted)]">
               <span>{mk("recurPickDayOfMonth")}</span>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  className="text-sky-500 hover:underline"
+                  className="text-[var(--ln-theme-accent)] hover:underline"
                   onClick={() => setDaysOfMonth(Array.from({ length: 31 }, (_, i) => i + 1))}
                 >
                   {isZh ? "全选" : "All"}
                 </button>
                 <button
                   type="button"
-                  className="text-neutral-400 hover:underline"
+                  className="text-[var(--ln-theme-text-muted)] hover:underline"
                   onClick={() => setDaysOfMonth([])}
                 >
                   {isZh ? "清空" : "Clear"}
@@ -235,12 +235,12 @@ export function RecurrencePicker({
 
         {/* 时间选择 */}
         <div className="mb-1">
-          <div className="mb-1.5 text-xs text-neutral-500">{mk("recurPickTime")}</div>
+          <div className="mb-1.5 text-xs text-[var(--ln-theme-text-muted)]">{mk("recurPickTime")}</div>
           <div className="flex items-center gap-2">
             <select
               value={hour}
               onChange={(e) => setHour(parseInt(e.target.value, 10))}
-              className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-900 focus:border-sky-400 focus:outline-none"
+              className="rounded-lg border border-[var(--ln-theme-border)] px-2 py-1.5 text-sm text-[var(--ln-theme-text)] focus:border-[var(--ln-theme-accent)] focus:outline-none"
             >
               {hourOptions.map((h) => (
                 <option key={h} value={h}>
@@ -248,11 +248,11 @@ export function RecurrencePicker({
                 </option>
               ))}
             </select>
-            <span className="text-sm text-neutral-500">:</span>
+            <span className="text-sm text-[var(--ln-theme-text-muted)]">:</span>
             <select
               value={minute}
               onChange={(e) => setMinute(parseInt(e.target.value, 10))}
-              className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-900 focus:border-sky-400 focus:outline-none"
+              className="rounded-lg border border-[var(--ln-theme-border)] px-2 py-1.5 text-sm text-[var(--ln-theme-text)] focus:border-[var(--ln-theme-accent)] focus:outline-none"
             >
               {minOptions.map((m) => (
                 <option key={m} value={m}>
@@ -266,7 +266,7 @@ export function RecurrencePicker({
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            className="rounded-lg bg-neutral-200 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-300"
+            className="rounded-lg bg-[var(--ln-theme-surface-hover)] px-3 py-1.5 text-sm text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-active)]"
             onClick={onCancel}
           >
             {mk("cancel")}
@@ -277,7 +277,7 @@ export function RecurrencePicker({
               (recurrenceType === "weekly" && weekdays.length === 0) ||
               (recurrenceType === "monthly" && daysOfMonth.length === 0)
             }
-            className="rounded-lg bg-sky-500 px-3 py-1.5 text-sm text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-sky-500"
+            className="rounded-lg bg-[var(--ln-theme-accent)] px-3 py-1.5 text-sm text-[var(--ln-theme-accent-contrast)] hover:bg-[var(--ln-theme-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[var(--ln-theme-accent)]"
             onClick={handleConfirm}
           >
             {mk("confirm")}

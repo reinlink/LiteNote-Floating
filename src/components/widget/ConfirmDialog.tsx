@@ -25,22 +25,22 @@ export function ConfirmDialog({
       onClick={onCancel}
     >
       <div
-        className="mx-4 w-full max-w-xs rounded-xl border border-white/20 bg-white/95 p-4 shadow-xl backdrop-blur"
+        className="mx-4 w-full max-w-xs rounded-xl border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] p-4 shadow-xl backdrop-blur"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-        <p className="mt-1.5 text-sm text-neutral-600">{message}</p>
+        <h3 className="text-sm font-semibold text-[var(--ln-theme-text)]">{title}</h3>
+        <p className="mt-1.5 text-sm text-[var(--ln-theme-text-secondary)]">{message}</p>
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            className="rounded-lg bg-neutral-200 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-300"
+            className="rounded-lg bg-[var(--ln-theme-surface-hover)] px-3 py-1.5 text-sm text-[var(--ln-theme-text-secondary)] hover:bg-[var(--ln-theme-surface-active)]"
             onClick={onCancel}
           >
             {cancelLabel ?? "取消"}
           </button>
           <button
             type="button"
-            className="rounded-lg bg-sky-500 px-3 py-1.5 text-sm text-white hover:bg-sky-600"
+            className="rounded-lg bg-[var(--ln-theme-accent)] px-3 py-1.5 text-sm text-[var(--ln-theme-accent-contrast)] hover:bg-[var(--ln-theme-accent-hover)]"
             onClick={onConfirm}
           >
             {confirmLabel ?? "确定"}

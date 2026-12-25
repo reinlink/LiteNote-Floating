@@ -24,6 +24,15 @@ html.ln-settings #root {
   background-color: #ffffff;
 }
 
+/* 原生控件（date/time 选择器、滚动条等）跟随主题明暗 */
+:root {
+  color-scheme: light;
+}
+:root[data-theme="dark"],
+:root[data-theme="glass"] {
+  color-scheme: dark;
+}
+
 body {
   font-family: var(--ln-font-stack);
   -webkit-font-smoothing: antialiased;
@@ -76,6 +85,71 @@ button {
 
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* 悬浮球 → 主界面：窗口已预撑到全尺寸，内容从球心以慢→快缓动圆形解锁展开 */
+@keyframes ln-ball-reveal {
+  from {
+    clip-path: circle(36px at var(--ln-rx, 36px) var(--ln-ry, 36px));
+  }
+  to {
+    clip-path: circle(720px at var(--ln-rx, 36px) var(--ln-ry, 36px));
+  }
+}
+.ln-ball-reveal {
+  animation: ln-ball-reveal 300ms cubic-bezier(0.5, 0, 1, 1) 120ms both;
+}
+
+/* 展开前盖住弹出待办：clip 自底向上逐行裁掉（裁掉处露出透明背景=壁纸） */
+@keyframes ln-cards-hide {
+  from { clip-path: inset(0 0 0 0 round 10px); }
+  to { clip-path: inset(0 0 100% 0 round 10px); }
+}
+.ln-cards-hide {
+  animation: ln-cards-hide 240ms cubic-bezier(0.3, 0, 0.4, 1) both;
+}
+
+/* 缩回后放出弹出待办：clip 自顶向下逐行揭开（盖住背后内容） */
+@keyframes ln-cards-show {
+  from { clip-path: inset(0 0 100% 0 round 10px); }
+  to { clip-path: inset(0 0 0 0 round 10px); }
+}
+.ln-cards-show {
+  animation: ln-cards-show 260ms cubic-bezier(0.3, 0, 0.4, 1) 220ms both;
+}
+
+/* 卡片在球上方时（左下/右下角）：裁切与揭开方向反转 */
+@keyframes ln-cards-hide-top {
+  from { clip-path: inset(0 0 0 0 round 10px); }
+  to { clip-path: inset(100% 0 0 0 round 10px); }
+}
+.ln-cards-hide-top {
+  animation: ln-cards-hide-top 240ms cubic-bezier(0.3, 0, 0.4, 1) both;
+}
+@keyframes ln-cards-show-top {
+  from { clip-path: inset(100% 0 0 0 round 10px); }
+  to { clip-path: inset(0 0 0 0 round 10px); }
+}
+.ln-cards-show-top {
+  animation: ln-cards-show-top 260ms cubic-bezier(0.3, 0, 0.4, 1) 220ms both;
+}
+
+/* 主界面 → 球：内容以圆形 clip 收回球心 */
+@keyframes ln-ball-close {
+  from { clip-path: circle(720px at var(--ln-rx, 36px) var(--ln-ry, 36px)); }
+  to { clip-path: circle(36px at var(--ln-rx, 36px) var(--ln-ry, 36px)); }
+}
+.ln-ball-close {
+  animation: ln-ball-close 300ms cubic-bezier(0.5, 0, 1, 1) both;
+}
+
+/* 缩回时球图标延迟弹出（先隐藏，等遮罩盖好再出现） */
+@keyframes ln-ball-pop {
+  from { transform: scale(0.5); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.ln-ball-pop {
+  animation: ln-ball-pop 200ms cubic-bezier(0.34, 1.4, 0.64, 1) 220ms both;
 }
 
 /* 透明无边框窗口：顶栏等区域拖曳（与 data-tauri-drag-region 叠加，改善 Windows WebView2） */

@@ -28,13 +28,13 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-white/80">
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-[var(--ln-theme-text-secondary)]">
           <p className="text-sm">
             {this.props.fallbackMessage ?? "Something went wrong."}
           </p>
           <button
             type="button"
-            className="rounded-lg bg-white/20 px-3 py-1.5 text-sm text-white transition hover:bg-white/30"
+            className="rounded-lg bg-[var(--ln-theme-surface)] px-3 py-1.5 text-sm text-[var(--ln-theme-text)] transition hover:bg-[var(--ln-theme-surface-active)]"
             onClick={this.handleReset}
           >
             Retry

@@ -76,6 +76,16 @@ interface TodoRowProps {
   /** 专注模式：仅展示 + 勾选，无编辑/拖拽/右键 */
   focusMode?: boolean;
   onSelect: () => void;
+  /** 双击进入编辑（专注模式行不用） */
+  onEdit?: () => void;
+  /** 是否存在子待办（显示展开箭头） */
+  hasChildren?: boolean;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  /** hover 显示「添加子项」按钮（仅顶层项） */
+  onRequestAddChild?: () => void;
+  /** 子树进度（子女数 ≥2 时才有值）：底色填充 + 悬停数值 */
+  subProgress?: { done: number; total: number } | null;
   onContextMenu: (e: React.MouseEvent) => void;
   onChangeText: (text: string) => void;
   onEndEdit: () => void;
@@ -147,7 +157,7 @@ function FocusTodoRow({
           data-tauri-no-drag
           aria-label={t(locale, "menuDone")}
           title={locale === "zh-CN" ? "完成本轮循环" : "Complete this cycle"}
-          className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white/50"
+          className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--ln-theme-text-muted)]"
           onClick={(e) => {
             e.stopPropagation();
             onToggleCompleted();
@@ -160,7 +170,7 @@ function FocusTodoRow({
           type="button"
           data-tauri-no-drag
           aria-label={t(locale, "menuDone")}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white/50"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--ln-theme-text-muted)]"
           onClick={(e) => {
             e.stopPropagation();
             onToggleCompleted();
@@ -201,6 +211,12 @@ function ManagementTodoRow({
   selected,
   editing,
   onSelect,
+  onEdit,
+  hasChildren = false,
+  expanded = false,
+  onToggleExpand,
+  onRequestAddChild,
+  subProgress = null,
   onContextMenu,
   onChangeText,
   onEndEdit,
@@ -213,7 +229,6 @@ function ManagementTodoRow({
   const trashColor = "var(--ln-theme-text-secondary)";
 
   const setTodoNote = useTodoStore((s) => s.setTodoNote);
-  const setTodoProgress = useTodoStore((s) => s.setTodoProgress);
   // 备注/进度气泡卡片展开态
   const notePopoverOpen = openNoteForId === todo.id;
   // 备注图标 hover 时的预览 tooltip 显隐
@@ -317,16 +332,50 @@ function ManagementTodoRow({
         onContextMenu(e);
       }}
       className={
-        "group relative flex min-h-12 cursor-default items-center gap-1 px-2 touch-none sm:px-3 " +
+        "group relative mx-1.5 mb-1 flex min-h-12 cursor-default items-center gap-1 rounded-lg border px-2 touch-none sm:px-3 " +
         (sortable.isDragging ? "opacity-0" : "") +
         (!selected ? " hover:bg-[var(--ln-theme-surface-hover)]" : "")
       }
+      title={subProgress && subProgress.total > 0
+        ? `${subProgress.done}/${subProgress.total} · ${Math.round((subProgress.done / subProgress.total) * 100)}%`
+        : undefined}
       style={{
         ...style,
-        borderBottom: `1px solid var(--ln-theme-border-light)`,
-        background: selected ? "var(--ln-theme-surface-active)" : "transparent",
+        border: "1px solid var(--ln-theme-border-light)",
+        background: subProgress && subProgress.total > 0
+          ? `linear-gradient(to right, var(--ln-theme-accent-soft-bg) ${Math.round((subProgress.done / subProgress.total) * 100)}%, transparent ${Math.round((subProgress.done / subProgress.total) * 100)}%)`
+          : selected
+            ? "var(--ln-theme-surface-active)"
+            : "transparent",
       }}
     >
+      {/* 有子项时显示展开/收起箭头 */}
+      {hasChildren ? (
+        <button
+          type="button"
+          data-tauri-no-drag
+          aria-label={expanded ? (locale === "zh-CN" ? "收起子项" : "Collapse") : (locale === "zh-CN" ? "展开子项" : "Expand")}
+          className="shrink-0 rounded p-0.5 transition"
+          style={{ color: "var(--ln-theme-text-muted)" }}
+          onPointerDown={(ev) => ev.stopPropagation()}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onToggleExpand?.();
+          }}
+        >
+          <svg
+            className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </button>
+      ) : null}
       {/* 循环待办：显示可点击的完成按钮（带循环角标） */}
       {todo.isRecurring ? (
         <button
@@ -336,7 +385,7 @@ function ManagementTodoRow({
           title={locale === "zh-CN" ? "完成本轮循环" : "Complete this cycle"}
           className={
             "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition " +
-            "focus-visible:ring-2 focus-visible:ring-white/50"
+            "focus-visible:ring-2 focus-visible:ring-[var(--ln-theme-text-muted)]"
           }
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -354,7 +403,7 @@ function ManagementTodoRow({
           aria-label={todo.completed ? t(locale, "menuUndone") : t(locale, "menuDone")}
           className={
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none transition " +
-            "focus-visible:ring-2 focus-visible:ring-white/50"
+            "focus-visible:ring-2 focus-visible:ring-[var(--ln-theme-text-muted)]"
           }
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -370,6 +419,7 @@ function ManagementTodoRow({
         data-tauri-no-drag
         className="flex min-w-0 flex-1 items-center py-1 text-left cursor-pointer bg-transparent border-0"
         onClick={onSelect}
+        onDoubleClick={onEdit}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -465,6 +515,21 @@ function ManagementTodoRow({
           <NoteIcon className="h-4 w-4" />
         </RowActionIcon>
       </Tooltip>
+      {onRequestAddChild ? (
+        <RowActionIcon
+          aria-label={locale === "zh-CN" ? "添加子项" : "Add subtask"}
+          style={{ color: "var(--ln-theme-text-secondary)" }}
+          onPointerDown={(ev) => ev.stopPropagation()}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onRequestAddChild();
+          }}
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </RowActionIcon>
+      ) : null}
       <RowActionIcon
         variant="danger"
         aria-label={locale === "zh-CN" ? "删除待办" : "Delete todo"}
@@ -489,54 +554,8 @@ function ManagementTodoRow({
           }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="mb-2 text-xs font-semibold" style={{ color: "var(--ln-theme-text-secondary)" }}>
-            {locale === "zh-CN" ? "进度" : "Progress"}
-          </div>
-          <div className="mb-1 flex items-center gap-2">
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={todo.progress}
-              className="h-1.5 flex-1 cursor-pointer accent-current"
-              style={{ color: accent }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onChange={(e) => setTodoProgress(todo.id, Number(e.target.value))}
-            />
-            <span className="w-9 text-right text-xs tabular-nums" style={{ color: "var(--ln-theme-text)" }}>
-              {todo.progress}%
-            </span>
-          </div>
-          <div className="mb-2 flex gap-1">
-            <button
-              type="button"
-              className="rounded px-2 py-0.5 text-xs hover:bg-white/10"
-              style={{ color: "var(--ln-theme-text-secondary)" }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setTodoProgress(todo.id, Math.max(0, todo.progress - 5))}
-            >
-              −5
-            </button>
-            <button
-              type="button"
-              className="rounded px-2 py-0.5 text-xs hover:bg-white/10"
-              style={{ color: "var(--ln-theme-text-secondary)" }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setTodoProgress(todo.id, Math.min(100, todo.progress + 5))}
-            >
-              +5
-            </button>
-            <button
-              type="button"
-              className="rounded px-2 py-0.5 text-xs hover:bg-white/10"
-              style={{ color: "var(--ln-theme-text-secondary)" }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setTodoProgress(todo.id, 0)}
-            >
-              {locale === "zh-CN" ? "清除" : "Clear"}
-            </button>
-          </div>
+
+
           <div className="mb-1 text-xs font-semibold" style={{ color: "var(--ln-theme-text-secondary)" }}>
             {locale === "zh-CN" ? "备注" : "Note"}
           </div>
