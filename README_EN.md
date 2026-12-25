@@ -20,8 +20,8 @@ Customized from [LiteNote](https://github.com/SeaZhusp/LiteNote), built with Tau
 
 <p align="center">
   <img src="./docs/images/preview/light-ball.png" alt="Floating ball (light)">
-  <img src="./docs/images/preview/light-main.png" alt="Main panel (light)"><br>
-  <img src="./docs/images/preview/dark-ball.png" alt="Floating ball (dark)">
+  <img src="./docs/images/preview/dark-ball.png" alt="Floating ball (dark)"><br>
+  <img src="./docs/images/preview/light-main.png" alt="Main panel (light)">
   <img src="./docs/images/preview/dark-main.png" alt="Main panel (dark)">
 </p>
 </div>
