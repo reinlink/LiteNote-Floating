@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Locale } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages";
 import { t } from "@/i18n";
+import { computeFirstOccurrence } from "@/lib/recurrence";
 import type { RecurrenceType } from "@/types/todo";
 
 interface RecurrencePickerProps {
@@ -14,90 +15,6 @@ interface RecurrencePickerProps {
 
 const WEEKDAYS_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/**
- * 计算初始 dueDate 时间戳
- * - daily: 今天或明天的指定时间（如果今天该时间已过则用明天）
- * - weekly: 下一个选中星期几中离今天最近的一个的指定时间
- * - monthly: 下一个选中日期中离今天最近的一个的指定时间
- */
-function computeInitialDueDate(
-  type: RecurrenceType,
-  hour: number,
-  minute: number,
-  weekdays?: number[],
-  daysOfMonth?: number[],
-): number {
-  const now = new Date();
-
-  switch (type) {
-    case "daily": {
-      const target = new Date(now);
-      target.setHours(hour, minute, 0, 0);
-      if (target.getTime() <= now.getTime()) {
-        target.setDate(target.getDate() + 1);
-      }
-      return target.getTime();
-    }
-    case "weekly": {
-      const days = (weekdays && weekdays.length > 0 ? weekdays : [now.getDay()])
-        .slice()
-        .sort((a, b) => a - b);
-      const target = new Date(now);
-      target.setHours(hour, minute, 0, 0);
-
-      const currentDay = target.getDay();
-      // 在当前月（本周）找下一个 >= currentDay 的星期
-      const sameDay = days.includes(currentDay);
-      if (sameDay && target.getTime() > now.getTime()) {
-        return target.getTime();
-      }
-      const nextDay = days.find((d) => d > currentDay);
-      let daysUntil: number;
-      if (nextDay !== undefined) {
-        daysUntil = nextDay - currentDay;
-      } else {
-        daysUntil = 7 - currentDay + days[0];
-      }
-      target.setDate(target.getDate() + daysUntil);
-      return target.getTime();
-    }
-    case "monthly": {
-      const days = (daysOfMonth && daysOfMonth.length > 0 ? daysOfMonth : [now.getDate()])
-        .slice()
-        .sort((a, b) => a - b);
-
-      let y = now.getFullYear();
-      let m = now.getMonth();
-      const build = (yy: number, mm: number, dom: number) => {
-        const maxDay = new Date(yy, mm + 1, 0).getDate();
-        return new Date(yy, mm, Math.min(dom, maxDay), hour, minute, 0, 0);
-      };
-
-      const currentDay = now.getDate();
-      // 1) 当天日期在列表里，且今天该时刻尚未过去 → 今天
-      if (days.includes(currentDay)) {
-        const target = build(y, m, currentDay);
-        if (target.getTime() > now.getTime()) return target.getTime();
-      }
-      // 2) 当前月还有更大的日期
-      const nextDom = days.find((d) => d > currentDay);
-      if (nextDom !== undefined) {
-        const target = build(y, m, nextDom);
-        if (target.getTime() > now.getTime()) return target.getTime();
-      }
-      // 3) 推到下个月取最小值
-      m += 1;
-      if (m > 11) {
-        m = 0;
-        y += 1;
-      }
-      return build(y, m, days[0]).getTime();
-    }
-    default:
-      return 0;
-  }
-}
 
 export function RecurrencePicker({
   locale,
@@ -130,22 +47,17 @@ export function RecurrencePicker({
   };
 
   const handleConfirm = () => {
-    const dueDate = computeInitialDueDate(
-      recurrenceType,
-      hour,
-      minute,
-      recurrenceType === "weekly" ? weekdays : undefined,
-      recurrenceType === "monthly" ? daysOfMonth : undefined,
-    );
-
-    let config: Record<string, unknown> = { interval: 1 };
+    // 每轮触发时间存入循环配置；日期由规则（每几天/每周几/每月几号）决定
+    const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    let config: Record<string, unknown> = { interval: 1, time };
     if (recurrenceType === "weekly") {
-      config = { interval: 1, days: weekdays };
+      config = { interval: 1, days: weekdays, time };
     } else if (recurrenceType === "monthly") {
-      config = { interval: 1, daysOfMonth };
+      config = { interval: 1, daysOfMonth, time };
     }
-
-    onConfirm(recurrenceType, JSON.stringify(config), dueDate);
+    const configJson = JSON.stringify(config);
+    const dueDate = computeFirstOccurrence(recurrenceType, configJson, 0);
+    onConfirm(recurrenceType, configJson, dueDate);
   };
 
   const btnBase =

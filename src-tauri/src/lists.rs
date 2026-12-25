@@ -89,6 +89,10 @@ pub(crate) fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         ("list_id", "TEXT NOT NULL DEFAULT 'default'"),
         ("parent_id", "TEXT NOT NULL DEFAULT ''"),
         ("reminder_times", "TEXT NOT NULL DEFAULT '[]'"),
+        ("final_due_date", "INTEGER NOT NULL DEFAULT 0"),
+        ("final_reminded", "INTEGER NOT NULL DEFAULT 0"),
+        ("snooze_until", "INTEGER NOT NULL DEFAULT 0"),
+        ("ball_popup", "INTEGER NOT NULL DEFAULT 0"),
     ] {
         if !columns.contains(name) {
             tx.execute_batch(&format!("ALTER TABLE todos ADD COLUMN {name} {definition}"))?;

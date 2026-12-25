@@ -38,6 +38,8 @@ export interface SettingsState {
   shortcutPin: string;
   locked: boolean;
   closeToBall: boolean;
+  escToBall: boolean;
+  autoRecycleSecs: number;
   backgroundImage: string | null;
   /** 背景图片的 DataURL（仅内存渲染用，不持久化） */
   backgroundImageDataUrl: string | null;
@@ -65,6 +67,8 @@ export interface SettingsActions {
   setShortcut: (key: ShortcutKey, value: string) => void;
   setLocked: (v: boolean) => void;
   setCloseToBall: (v: boolean) => void;
+  setEscToBall: (v: boolean) => void;
+  setAutoRecycleSecs: (v: number) => void;
   setBackgroundImage: (v: string | null) => void;
   /** 供外部同步调用：用 DB 最新值覆盖 store */
   reloadFromDb: () => Promise<void>;
@@ -334,6 +338,27 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
       dbWrite(
         saveSetting("closeToBall", v),
         "saveSetting(closeToBall)",
+        (msg) => set({ lastError: msg }),
+        emitSettingsChanged,
+      );
+    },
+
+    setEscToBall: (v) => {
+      set({ escToBall: v });
+      dbWrite(
+        saveSetting("escToBall", v),
+        "saveSetting(escToBall)",
+        (msg) => set({ lastError: msg }),
+        emitSettingsChanged,
+      );
+    },
+
+    setAutoRecycleSecs: (v) => {
+      const clamped = Math.max(-1, Math.min(86400, Math.round(v)));
+      set({ autoRecycleSecs: clamped });
+      dbWrite(
+        saveSetting("autoRecycleSecs", clamped),
+        "saveSetting(autoRecycleSecs)",
         (msg) => set({ lastError: msg }),
         emitSettingsChanged,
       );

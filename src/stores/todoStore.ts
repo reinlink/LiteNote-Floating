@@ -11,7 +11,8 @@ import {
   removeTodo,
   clearCompletedTodos as dbClearCompleted,
 } from "@/lib/db";
-import { computeNextDueDate } from "@/lib/recurrence";
+import { computeFirstOccurrence, parseConfigTime } from "@/lib/recurrence";
+import { useSettingsStore } from "@/stores/settingsStore";
 import { compareManualOrder, prioritySortGroup } from "@/lib/todoSort";
 
 // ──────────────── 类型定义 ────────────────
@@ -41,7 +42,7 @@ export interface TodoStoreActions {
   /** 批量更新一条待办的字段（待办设置弹窗保存用） */
   updateTodoFields: (
     id: string,
-    fields: Partial<Pick<TodoItem, "text" | "note" | "colorId" | "pinned" | "dueDate" | "progress" | "isRecurring" | "recurrenceType" | "recurrenceConfig" | "reminderTimes">>,
+    fields: Partial<Pick<TodoItem, "text" | "note" | "colorId" | "pinned" | "dueDate" | "finalDueDate" | "progress" | "isRecurring" | "recurrenceType" | "recurrenceConfig" | "reminderTimes" | "ballPopup">>,
   ) => void;
   /** 批量插入待办（根项 + 子/孙项，添加弹窗用） */
   insertTodoItems: (items: TodoItem[]) => void;
@@ -114,7 +115,34 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
     clearSuccess: () => set({ lastSuccess: null }),
     setSuccess: (msg) => set({ lastSuccess: msg }),
 
-    init: () => get().reloadFromDb(),
+    init: async () => {
+      await get().reloadFromDb();
+      // 修复循环待办旧数据：
+      // 1) 当前轮触发时间缺失（dueDate<=0，历史上添加弹窗不为其生成）→ 补算首个触发时间；
+      // 2) 配置里有有效每轮时间、但当前轮触发时间的时分秒与之不符（如时间格式
+      //    回退兜底造成的污染）→ 按配置重算。
+      const dayBoundaryHour = useSettingsStore.getState().dayBoundaryHour;
+      const repairs: { id: string; dueDate: number }[] = [];
+      for (const x of get().todos) {
+        if (!x.isRecurring || x.recurrenceType === "none") continue;
+        const missing = !x.dueDate || x.dueDate <= 0;
+        let needsRepair = missing;
+        if (!missing) {
+          const parts = parseConfigTime(x.recurrenceConfig);
+          if (parts) {
+            const d = new Date(x.dueDate);
+            needsRepair =
+              d.getHours() !== parts.hour ||
+              d.getMinutes() !== parts.minute ||
+              d.getSeconds() !== parts.second;
+          }
+        }
+        if (!needsRepair) continue;
+        const first = computeFirstOccurrence(x.recurrenceType, x.recurrenceConfig, dayBoundaryHour);
+        if (first > 0) repairs.push({ id: x.id, dueDate: first });
+      }
+      for (const r of repairs) get().updateTodoDirect(r.id, r.dueDate);
+    },
 
     reloadFromDb: async () => {
       const sequence = ++reloadSequence;
@@ -157,6 +185,8 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         createTime: now,
         updateTime: now,
         dueDate: draftTodo.dueDate,
+        finalDueDate: 0,
+        ballPopup: false,
         reminded: false,
         isRecurring: false,
         recurrenceType: "none",
@@ -242,6 +272,8 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         createTime: now,
         updateTime: now,
         dueDate: 0,
+        finalDueDate: 0,
+        ballPopup: false,
         reminded: false,
         isRecurring: false,
         recurrenceType: "none",
@@ -290,7 +322,19 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
     },
 
     clearCompletedTodos: () => {
-      set((s) => ({ todos: s.todos.filter((x) => !x.completed) }));
+      // 与 DB 侧同规则：清除顶层已完成项及其子孙，但受保护的循环完成记录保留
+      // （循环项整体截止时间前不可清；无截止时间永久不可清）
+      const now = Date.now();
+      set((s) => {
+        const doomed = new Set<string>();
+        for (const x of s.todos) {
+          if (!x.completed || x.parentId) continue;
+          if (x.isRecurring && (x.finalDueDate <= 0 || x.finalDueDate > now)) continue;
+          doomed.add(x.id);
+          for (const d of descendantsOf(s.todos, x.id)) doomed.add(d.id);
+        }
+        return { todos: s.todos.filter((x) => !doomed.has(x.id)) };
+      });
       dbWrite(
         dbClearCompleted(),
         "clearCompletedTodos",
@@ -378,59 +422,9 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         return;
       }
 
-      // 循环待办：本体推进到下一轮，并在「已完成」下新增一条本轮完成记录
-      if (target.isRecurring && !target.completed) {
-        const now = Date.now();
-        const nextDue = computeNextDueDate(
-          target.dueDate,
-          target.recurrenceType,
-          target.recurrenceConfig,
-        );
-
-        const recordId = crypto.randomUUID();
-        const record: TodoItem = {
-          ...target,
-          id: recordId,
-          completed: true,
-          completedTime: now,
-          dueDate: target.dueDate, // 记录本轮截止时间
-          isRecurring: false, // 完成记录不再循环
-          recurrenceType: "none",
-          recurrenceConfig: "",
-          pinned: false,
-          reminded: true,
-          sortOrder: nextOrder(get().todos),
-          createTime: target.createTime,
-          updateTime: now,
-        };
-
-        const advanced: TodoItem = {
-          ...target,
-          // 本体保持未完成、继续循环，仅滚动到下一轮
-          dueDate: nextDue,
-          reminded: false,
-          updateTime: now,
-        };
-
-        set((s) => ({ todos: [...s.todos, record] }));
-        set((s) => ({
-          todos: s.todos.map((x) => (x.id === id ? advanced : x)),
-        }));
-
-        dbWrite(
-          insertTodo(record),
-          "completeRecurring(record)",
-          (msg) => set({ lastError: msg }),
-        );
-        dbWrite(
-          updateTodo(advanced),
-          "completeRecurring(advance)",
-          (msg) => set({ lastError: msg }),
-        );
-        return;
-      }
-
-      // 非循环待办 / 取消已完成：沿用原有逻辑
+      // 普通完成标记（含循环待办的本轮完成 / 取消已完成）：
+      // 循环项本轮完成即移入「已完成」页面，轮次刷新（Rust 推进）时自动移回
+      // 「进行中」并重置提醒，不再插入副本记录。
       const now = Date.now();
       let updated!: TodoItem;
       set((s) => ({
@@ -648,6 +642,8 @@ export const useTodoStore = create<TodoStoreState & TodoStoreActions>()(
         createTime: now,
         updateTime: now,
         dueDate,
+        finalDueDate: 0,
+        ballPopup: false,
         reminded: false,
         isRecurring: false,
         recurrenceType: "none",

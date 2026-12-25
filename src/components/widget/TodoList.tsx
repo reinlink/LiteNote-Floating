@@ -178,12 +178,14 @@ export function TodoList({
       sortOrder: nextOrderLocal(),
       createTime: now,
       updateTime: now,
-      // 复用父项的时限与重复设置
+      // 复用父项的时限；循环仅顶层有意义（父项 dueDate 是当前轮内部触发时间，不继承）
       dueDate: parent.dueDate,
       reminded: false,
-      isRecurring: parent.isRecurring,
-      recurrenceType: parent.recurrenceType,
-      recurrenceConfig: parent.recurrenceConfig,
+      isRecurring: false,
+      recurrenceType: "none",
+      recurrenceConfig: "",
+      finalDueDate: 0,
+      ballPopup: false,
       note: "",
       progress: 0,
       parentId: parent.id,

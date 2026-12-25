@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { Locale } from "@/i18n";
 import type { TodoColorId, TodoItem, RecurrenceType } from "@/types/todo";
 import { formatDueDate } from "@/lib/dueDate";
+import { computeFirstOccurrence } from "@/lib/recurrence";
 import { todoDefaultColor } from "@/lib/todoImportanceColors";
 import { useTodoStore } from "@/stores/todoStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -13,7 +14,13 @@ interface Draft {
   dueDate: number; progress: number;
   /** 截止时间中的时间部分（HH:mm）；空串=默认用每日刷新时间 */
   dueTimeStr: string;
+  /** 循环待办的整体截止时间（到期后重复不再触发；一次性提醒） */
+  finalDueDate: number;
+  /** 整体截止时间的时间部分（HH:mm）；空串=默认用每日刷新时间 */
+  finalTimeStr: string;
   isRecurring: boolean; recurrenceType: RecurrenceType; recurrenceConfig: string;
+  /** 每轮触发时间（HH:mm）；空串=默认用每日刷新时间 */
+  recurTimeStr: string;
   /** 独立提醒时间点（datetime-local 字符串数组） */
   reminderStrs: string[];
 }
@@ -37,7 +44,7 @@ function toDateInput(ts: number): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-interface RecurrenceConfigShape { interval?: number; days?: number[]; dayOfMonth?: number; daysOfMonth?: number[]; }
+interface RecurrenceConfigShape { interval?: number; days?: number[]; dayOfMonth?: number; daysOfMonth?: number[]; time?: string; }
 function parseConfig(json: string): RecurrenceConfigShape {
   try { return JSON.parse(json || "") as RecurrenceConfigShape; } catch { return {}; }
 }
@@ -63,10 +70,13 @@ function makeDraft(edit?: TodoItem | null, defaultDueDate = 0): Draft {
     pinned: edit?.pinned ?? false,
     dueDate: edit ? edit.dueDate : defaultDueDate,
     dueTimeStr: "",
+    finalDueDate: edit?.finalDueDate ?? 0,
+    finalTimeStr: "",
     progress: edit?.progress ?? 0,
     isRecurring: edit?.isRecurring ?? false,
     recurrenceType: edit?.recurrenceType ?? "none",
     recurrenceConfig: edit?.recurrenceConfig ?? "",
+    recurTimeStr: parseConfig(edit?.recurrenceConfig ?? "").time ?? "",
     reminderStrs: (edit?.reminderTimes ?? []).map(toDatetimeLocal).filter(Boolean),
   };
 }
@@ -146,26 +156,42 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
 
   const cfg = parseConfig(draft.recurrenceConfig);
   const setRecurrence = (type: RecurrenceType) => {
+    // 点击当前已选类型：不重建配置（保持字符串一致，避免误伤当前轮触发时间）
+    if (draft.isRecurring && type === draft.recurrenceType) return;
     if (type === "none") {
-      patch({ isRecurring: false, recurrenceType: "none", recurrenceConfig: "" });
+      // 关闭重复：整体截止时间写回为普通截止日期
+      patch({
+        isRecurring: false, recurrenceType: "none", recurrenceConfig: "",
+        dueDate: draft.finalDueDate, finalDueDate: 0,
+      });
     } else {
-      const base: RecurrenceConfigShape = { interval: cfg.interval ?? 1 };
+      const base: RecurrenceConfigShape = {
+        interval: cfg.interval ?? 1,
+        ...(cfg.time ? { time: cfg.time } : {}),
+      };
       if (type === "weekly") base.days = cfg.days ?? [];
       if (type === "monthly") base.daysOfMonth = cfg.daysOfMonth ?? [];
-      patch({ isRecurring: true, recurrenceType: type, recurrenceConfig: JSON.stringify(base) });
+      // 开启重复：原截止日期转为整体截止时间；当前轮触发时间保存时按规则计算
+      patch({
+        isRecurring: true, recurrenceType: type, recurrenceConfig: JSON.stringify(base),
+        finalDueDate: draft.finalDueDate > 0 ? draft.finalDueDate : draft.dueDate,
+        dueDate: 0,
+      });
     }
   };
   const setInterval2 = (n: number) =>
     patch({ recurrenceConfig: JSON.stringify({ ...cfg, interval: Math.max(1, Math.floor(n) || 1) }) });
+  const withTime = (base: RecurrenceConfigShape): RecurrenceConfigShape =>
+    cfg.time ? { ...base, time: cfg.time } : base;
   const toggleDay = (day: number) => {
     const days = new Set(cfg.days ?? []);
     if (days.has(day)) days.delete(day); else days.add(day);
-    patch({ recurrenceConfig: JSON.stringify({ interval: cfg.interval ?? 1, days: [...days].sort() }) });
+    patch({ recurrenceConfig: JSON.stringify(withTime({ interval: cfg.interval ?? 1, days: [...days].sort() })) });
   };
   const toggleDayOfMonth = (dom: number) => {
     const doms = new Set(cfg.daysOfMonth ?? []);
     if (doms.has(dom)) doms.delete(dom); else doms.add(dom);
-    patch({ recurrenceConfig: JSON.stringify({ interval: cfg.interval ?? 1, daysOfMonth: [...doms].sort((a, b) => a - b) }) });
+    patch({ recurrenceConfig: JSON.stringify(withTime({ interval: cfg.interval ?? 1, daysOfMonth: [...doms].sort((a, b) => a - b) })) });
   };
 
   const buildItem = (base: { text: string; colorId: TodoColorId; parentId: string; root: boolean }, sortOrder: number): TodoItem => {
@@ -173,7 +199,10 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
     return {
       id: crypto.randomUUID(), text: base.text, colorId: base.colorId, pinned: false,
       completed: false, completedTime: 0, sortOrder, createTime: now, updateTime: now,
-      dueDate: base.root ? draft.dueDate : 0, reminded: false,
+      dueDate: base.root ? resolveRoundDue() : 0,
+      finalDueDate: base.root && recurring ? draft.finalDueDate : 0,
+      ballPopup: false,
+      reminded: false,
       isRecurring: base.root ? draft.isRecurring : false,
       recurrenceType: base.root ? draft.recurrenceType : "none",
       recurrenceConfig: base.root ? draft.recurrenceConfig : "",
@@ -189,7 +218,8 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
     if (target.mode === "edit" && editTodo) {
       updateTodoFields(editTodo.id, {
         text: draft.text, note: draft.note, colorId: draft.colorId, pinned: draft.pinned,
-        dueDate: draft.dueDate, progress: draft.progress,
+        dueDate: resolveRoundDue(), finalDueDate: recurring ? draft.finalDueDate : 0,
+        progress: draft.progress,
         isRecurring: draft.isRecurring, recurrenceType: draft.recurrenceType, recurrenceConfig: draft.recurrenceConfig,
         reminderTimes: draft.reminderStrs.map(fromDatetimeLocal).filter((t) => t > 0),
       });
@@ -209,7 +239,28 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
     onClose();
   };
 
-  const dueLabel = formatDueDate(draft.dueDate, locale);
+  // 截止时间绑定：循环待办绑「整体截止时间」，非循环绑普通截止日期
+  const recurring = draft.isRecurring;
+  const dueValue = recurring ? draft.finalDueDate : draft.dueDate;
+  const dueTimeValue = recurring ? draft.finalTimeStr : draft.dueTimeStr;
+  const setDuePatch = (ts: number, tstr: string): Partial<Draft> =>
+    recurring ? { finalDueDate: ts, finalTimeStr: tstr } : { dueDate: ts, dueTimeStr: tstr };
+  const dueLabel = formatDueDate(dueValue, locale);
+
+  /** 循环待办的当前轮触发时间：规则与每轮时间都没变时不动，否则按规则算首个触发时间 */
+  const resolveRoundDue = (): number => {
+    if (!recurring) return draft.dueDate;
+    const prev = editTodo;
+    if (
+      prev?.isRecurring &&
+      prev.recurrenceType === draft.recurrenceType &&
+      prev.recurrenceConfig === draft.recurrenceConfig &&
+      prev.dueDate > 0
+    ) {
+      return prev.dueDate;
+    }
+    return computeFirstOccurrence(draft.recurrenceType, draft.recurrenceConfig, dayBoundaryHour);
+  };
 
   const inputCls = "w-full rounded-md border px-2 py-1.5 text-sm outline-none focus-visible:ring-1";
   const labelCls = "mb-1 block text-xs font-medium";
@@ -290,28 +341,34 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
             </div>
           </div>
 
-          {/* 截止时间 */}
+          {/* 截止时间（循环待办 = 整体截止时间，到期后重复不再触发） */}
           <div className="mb-3">
             <label className={labelCls} style={labelStyle(draft.colorId, "var(--ln-theme-text-secondary)")}>
-              {zh ? "截止时间" : "Due date"}{dueLabel ? ` · ${dueLabel}` : ""}
+              {recurring ? (zh ? "整体截止时间" : "Final due date") : zh ? "截止时间" : "Due date"}{dueLabel ? ` · ${dueLabel}` : ""}
             </label>
             <div className="flex flex-wrap gap-1.5">
-              <QuickBtn label={zh ? "今天" : "Today"} onClick={() => patch({ dueDate: buildDue(toDateInput(Date.now()), ""), dueTimeStr: "" })} />
-              <QuickBtn label={zh ? "明天" : "Tomorrow"} onClick={() => { const d = new Date(); d.setDate(d.getDate() + 1); patch({ dueDate: buildDue(toDateInput(d.getTime()), ""), dueTimeStr: "" }); }} />
-              <QuickBtn label={zh ? "本周末" : "Weekend"} onClick={() => { const d = new Date(); const day = d.getDay(); d.setDate(d.getDate() + (day === 0 ? 0 : 7 - day)); patch({ dueDate: buildDue(toDateInput(d.getTime()), ""), dueTimeStr: "" }); }} />
-              <QuickBtn label={zh ? "清除" : "Clear"} onClick={() => patch({ dueDate: 0, dueTimeStr: "" })} />
+              <QuickBtn label={zh ? "今天" : "Today"} onClick={() => patch(setDuePatch(buildDue(toDateInput(Date.now()), dueTimeValue), dueTimeValue))} />
+              <QuickBtn label={zh ? "明天" : "Tomorrow"} onClick={() => { const d = new Date(); d.setDate(d.getDate() + 1); patch(setDuePatch(buildDue(toDateInput(d.getTime()), dueTimeValue), dueTimeValue)); }} />
+              <QuickBtn label={zh ? "本周末" : "Weekend"} onClick={() => { const d = new Date(); const day = d.getDay(); d.setDate(d.getDate() + (day === 0 ? 0 : 7 - day)); patch(setDuePatch(buildDue(toDateInput(d.getTime()), dueTimeValue), dueTimeValue)); }} />
+              <QuickBtn label={zh ? "清除" : "Clear"} onClick={() => patch(setDuePatch(0, ""))} />
             </div>
             <div className="mt-1.5 flex gap-1.5">
               <input type="date" className={inputCls} style={inputStyle}
-                value={toDateInput(draft.dueDate)}
-                onChange={(e) => patch({ dueDate: buildDue(e.target.value, draft.dueTimeStr) })} />
+                value={toDateInput(dueValue)}
+                onChange={(e) => patch(setDuePatch(buildDue(e.target.value, dueTimeValue), dueTimeValue))} />
               <input type="time" className="w-[7.5rem] shrink-0 rounded-md border px-2 py-1.5 text-sm outline-none focus-visible:ring-1" style={inputStyle}
-                value={draft.dueTimeStr}
+                value={dueTimeValue}
                 placeholder={zh ? "默认" : "默认"}
-                onChange={(e) => patch({ dueTimeStr: e.target.value, dueDate: draft.dueDate ? buildDue(toDateInput(draft.dueDate), e.target.value) : 0 })} />
+                onChange={(e) => patch(setDuePatch(dueValue ? buildDue(toDateInput(dueValue), e.target.value) : 0, e.target.value))} />
             </div>
             <p className="mt-1 text-[11px]" style={{ color: "var(--ln-theme-text-muted)" }}>
-              {zh ? `时间留空则默认为每日刷新时间（${dayBoundaryHour} 点）` : `Empty time defaults to daily reset (${dayBoundaryHour}:00)`}
+              {recurring
+                ? zh
+                  ? "整体截止只提醒一次；截止日之前的轮次照常触发，过了截止重复不再触发。时间留空默认为每日刷新时间（" + dayBoundaryHour + " 点）"
+                  : `Final due fires once; rounds before it still trigger, repeat stops after. Empty time defaults to daily reset (${dayBoundaryHour}:00)`
+                : zh
+                  ? `时间留空则默认为每日刷新时间（${dayBoundaryHour} 点）`
+                  : `Empty time defaults to daily reset (${dayBoundaryHour}:00)`}
             </p>
           </div>
 
@@ -339,6 +396,20 @@ export function TodoComposerModal({ target, locale, onClose, canListActions = fa
                 <input type="number" min={1} className="w-14 rounded-md border px-1 py-0.5 text-center" style={inputStyle}
                   value={cfg.interval ?? 1} onChange={(e) => setInterval2(Number(e.target.value))} />
                 <span>{draft.recurrenceType === "weekly" ? (zh ? "周的星期" : "week(s), days") : draft.recurrenceType === "monthly" ? (zh ? "个月的几号" : "month(s), day") : (zh ? "天" : "day(s)")}</span>
+              </div>
+            ) : null}
+            {draft.isRecurring ? (
+              <div className="mt-1.5 flex items-center gap-2 text-xs" style={{ color: "var(--ln-theme-text-secondary)" }}>
+                <span>{zh ? "每轮时间" : "Time"}</span>
+                <input type="time" className="rounded-md border px-1 py-0.5" style={inputStyle}
+                  value={draft.recurTimeStr}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const next: RecurrenceConfigShape = { ...cfg };
+                    if (v) next.time = v; else delete next.time;
+                    patch({ recurTimeStr: v, recurrenceConfig: JSON.stringify(next) });
+                  }} />
+                <span>{zh ? `（留空默认每日刷新时间 ${dayBoundaryHour} 点）` : `(empty = daily reset ${dayBoundaryHour}:00)`}</span>
               </div>
             ) : null}
             {draft.recurrenceType === "weekly" ? (

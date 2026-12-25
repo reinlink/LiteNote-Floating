@@ -26,6 +26,12 @@ struct Todo {
     color_id: Option<String>,
     #[serde(default)]
     due_date: i64,
+    /// 循环待办的整体截止时间（用户数据，参与同步；旧快照缺省 0）
+    #[serde(default)]
+    final_due_date: i64,
+    /// 悬浮球手动弹出标记（用户数据，参与同步；旧快照缺省 false）
+    #[serde(default)]
+    ball_popup: bool,
     #[serde(default)]
     is_recurring: bool,
     #[serde(default)]
@@ -159,7 +165,7 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
     sort_lists(&mut lists);
     let mut stmt = conn.prepare(
         "SELECT id,text,completed,pinned,color_id,due_date,is_recurring,recurrence_type,
-           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times
+           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times,final_due_date,ball_popup
          FROM todos ORDER BY id",
     )?;
     let todos = stmt
@@ -183,6 +189,8 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
                 list_id: row.get(15)?,
                 parent_id: row.get(16)?,
                 reminder_times: row.get(17)?,
+                final_due_date: row.get(18)?,
+                ball_popup: row.get(19)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -210,11 +218,11 @@ fn read_snapshot(conn: &Connection) -> rusqlite::Result<Snapshot> {
 fn upsert_todo(conn: &Connection, todo: &Todo) -> rusqlite::Result<usize> {
     let changed = conn.execute(
         "INSERT INTO todos (id,text,completed,pinned,color_id,due_date,reminded,is_recurring,recurrence_type,
-           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times)
-         SELECT ?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18
+           recurrence_config,update_time,create_time,completed_time,sort_order,note,progress,list_id,parent_id,reminder_times,final_due_date,ball_popup)
+         SELECT ?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20
          WHERE NOT EXISTS (SELECT 1 FROM todo_deletions WHERE id=?1 AND deleted_at>=?10)
          ON CONFLICT(id) DO UPDATE SET text=excluded.text,completed=excluded.completed,pinned=excluded.pinned,
-           color_id=excluded.color_id,due_date=excluded.due_date,
+           color_id=excluded.color_id,due_date=excluded.due_date,final_due_date=excluded.final_due_date,ball_popup=excluded.ball_popup,
            reminded=CASE WHEN todos.due_date=excluded.due_date AND todos.completed=excluded.completed
              THEN todos.reminded ELSE 0 END,
            is_recurring=excluded.is_recurring,recurrence_type=excluded.recurrence_type,
@@ -224,14 +232,14 @@ fn upsert_todo(conn: &Connection, todo: &Todo) -> rusqlite::Result<usize> {
          WHERE excluded.update_time>todos.update_time OR (excluded.update_time=todos.update_time AND
            (excluded.text,excluded.completed,excluded.pinned,excluded.color_id,excluded.due_date,
             excluded.is_recurring,excluded.recurrence_type,excluded.recurrence_config,excluded.create_time,
-            excluded.completed_time,excluded.sort_order,excluded.note,excluded.progress,excluded.list_id) >
+            excluded.completed_time,excluded.sort_order,excluded.note,excluded.progress,excluded.list_id,excluded.ball_popup) >
            (todos.text,todos.completed,todos.pinned,todos.color_id,todos.due_date,
             todos.is_recurring,todos.recurrence_type,todos.recurrence_config,todos.create_time,
-            todos.completed_time,todos.sort_order,todos.note,todos.progress,todos.list_id))",
+            todos.completed_time,todos.sort_order,todos.note,todos.progress,todos.list_id,todos.ball_popup))",
         params![todo.id, todo.text, todo.completed, todo.pinned, todo.color_id.as_deref().unwrap_or("none"),
             todo.due_date, todo.is_recurring, todo.recurrence_type, todo.recurrence_config,
             todo.update_time, todo.create_time, todo.completed_time, todo.sort_order, todo.note, todo.progress,
-            todo.list_id, todo.parent_id, todo.reminder_times],
+            todo.list_id, todo.parent_id, todo.reminder_times, todo.final_due_date, todo.ball_popup],
     )?;
     if changed != 0 {
         conn.execute("DELETE FROM todo_deletions WHERE id=?1", [&todo.id])?;

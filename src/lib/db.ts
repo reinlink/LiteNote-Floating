@@ -62,6 +62,10 @@ export const DEFAULT_SETTINGS = {
   locked: false,
   /** 关闭成悬浮球：开启后点顶栏 × 直接进入悬浮球模式（而非隐藏到托盘） */
   closeToBall: false,
+  /** 按 ESC 关闭成悬浮球（无选中/编辑/弹窗时） */
+  escToBall: false,
+  /** 失焦自动回收（秒）：-1 永不，0 立即 */
+  autoRecycleSecs: -1,
   /** 自定义背景图片（DataURL），为 null 时使用主题渐变 */
   backgroundImage: null,
   // WebDAV 同步（密码不在此处，由 Rust 端加密存储）
@@ -98,6 +102,8 @@ export interface AppSettings {
   readonly shortcutPin: string;
   readonly locked: boolean;
   readonly closeToBall: boolean;
+  readonly escToBall: boolean;
+  readonly autoRecycleSecs: number;
   readonly backgroundImage: string | null;
   readonly webdavEnabled: boolean;
   readonly webdavUrl: string;
@@ -132,6 +138,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
       create_time: number;
       update_time: number;
       due_date: number;
+      final_due_date: number;
       reminded: number;
       is_recurring: number;
       recurrence_type: string;
@@ -140,6 +147,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
       progress: number;
       parent_id: string;
       reminder_times: string;
+      ball_popup: number;
     }>
   >(
     "SELECT * FROM todos WHERE list_id=$1 ORDER BY sort_order ASC, update_time DESC, id ASC",
@@ -156,6 +164,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
     createTime: r.create_time,
     updateTime: r.update_time,
     dueDate: r.due_date ?? 0,
+    finalDueDate: r.final_due_date ?? 0,
     reminded: !!(r.reminded ?? 0),
     isRecurring: !!(r.is_recurring ?? 0),
     recurrenceType: (r.recurrence_type ?? "none") as TodoItem["recurrenceType"],
@@ -164,6 +173,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
     progress: r.progress ?? 0,
     parentId: r.parent_id ?? "",
     reminderTimes: parseReminderTimes(r.reminder_times),
+    ballPopup: !!r.ball_popup,
   }));
 }
 
@@ -172,8 +182,8 @@ export function insertTodo(item: TodoItem): Promise<void> {
   return writeTodo(async () => {
     const result = await db.execute(
       `INSERT INTO todos (id,text,color_id,pinned,completed,completed_time,sort_order,
-         create_time,update_time,due_date,reminded,is_recurring,recurrence_type,recurrence_config,note,progress,list_id,parent_id,reminder_times)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
+         create_time,update_time,due_date,final_due_date,reminded,is_recurring,recurrence_type,recurrence_config,note,progress,list_id,parent_id,reminder_times,ball_popup)
+       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$20,$11,$12,$13,$14,$15,$16,$17,$18,$19,$21
        WHERE EXISTS (SELECT 1 FROM lists WHERE id=$17 AND deleted=0)`,
       [
         item.id,
@@ -195,6 +205,8 @@ export function insertTodo(item: TodoItem): Promise<void> {
         listId,
         item.parentId ?? "",
         JSON.stringify(item.reminderTimes ?? []),
+        item.finalDueDate ?? 0,
+        item.ballPopup ? 1 : 0,
       ],
     );
     if (result.rowsAffected === 0) throw new Error("List is no longer available");
@@ -206,8 +218,8 @@ export function updateTodo(item: TodoItem): Promise<void> {
   const listId = currentListId();
   return writeTodo(() => db.execute(
     `UPDATE todos SET text=$2,color_id=$3,pinned=$4,completed=$5,completed_time=$6,
-       sort_order=$7,update_time=MAX($8,update_time+1),due_date=$9,reminded=$10,
-       is_recurring=$11,recurrence_type=$12,recurrence_config=$13,note=$14,progress=$15,parent_id=$17,reminder_times=$18
+       sort_order=$7,update_time=MAX($8,update_time+1),due_date=$9,final_due_date=$19,reminded=$10,
+       is_recurring=$11,recurrence_type=$12,recurrence_config=$13,note=$14,progress=$15,parent_id=$17,reminder_times=$18,ball_popup=$20
      WHERE id=$1 AND list_id=$16`,
     [
       item.id,
@@ -228,6 +240,8 @@ export function updateTodo(item: TodoItem): Promise<void> {
       listId,
       item.parentId ?? "",
       JSON.stringify(item.reminderTimes ?? []),
+      item.finalDueDate ?? 0,
+      item.ballPopup ? 1 : 0,
     ],
   ));
 }
@@ -258,10 +272,17 @@ export function removeTodo(id: string): Promise<void> {
 }
 
 export function clearCompletedTodos(): Promise<void> {
-  // 仅清除顶层已完成项及其子孙；进行中父项下已勾选的子项不受影响
+  // 仅清除顶层已完成项及其子孙；进行中父项下已勾选的子项不受影响。
+  // 保护规则：循环待办的已完成本轮记录，在整体截止时间前不可被清空
+  // （final_due_date<=0 表示无截止 → 永久受保护；过了截止才可清）。
+  const now = Date.now();
+  const protectedCond = "NOT (is_recurring=1 AND (final_due_date<=0 OR final_due_date>$2))";
   return writeTodo(() => db.execute(
-    "DELETE FROM todos WHERE list_id=$1 AND ((completed=1 AND parent_id='') OR parent_id IN (SELECT id FROM todos WHERE completed=1 AND parent_id='' AND list_id=$1))",
-    [currentListId()],
+    `DELETE FROM todos WHERE list_id=$1 AND (
+       (completed=1 AND parent_id='' AND ${protectedCond})
+       OR parent_id IN (SELECT id FROM todos WHERE completed=1 AND parent_id='' AND list_id=$1 AND ${protectedCond})
+     )`,
+    [currentListId(), now],
   ));
 }
 

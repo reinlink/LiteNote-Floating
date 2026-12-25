@@ -4,6 +4,7 @@ import type { Locale } from "@/i18n";
 import type { TodoItem } from "@/types/todo";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useNow } from "@/hooks/useNow";
+import { projectRecurrenceOccurrences } from "@/lib/recurrence";
 
 interface WeekCalendarProps {
   locale: Locale;
@@ -155,6 +156,33 @@ export function WeekCalendar({
       let hasOverdue = false;
 
       for (const todo of todos) {
+        if (todo.isRecurring) {
+          // 整体截止日：一次性标记（今日起）
+          if (
+            todo.finalDueDate > 0 && ts >= todayStart &&
+            todo.finalDueDate >= ts && todo.finalDueDate <= endOfDay(ts)
+          ) {
+            hasDue = true;
+          }
+          // 当前轮触发（未完成时）：过去日标逾期、今日及以后标有待办
+          if (!todo.completed && todo.dueDate > 0 && todo.dueDate >= ts && todo.dueDate <= endOfDay(ts)) {
+            if (ts < todayStart) hasOverdue = true;
+            else hasDue = true;
+          }
+          // 未来轮次投影：按循环规则把今日之后的触发日画进日历（截止后不再投影）
+          if (todo.dueDate > 0) {
+            const occ = projectRecurrenceOccurrences(
+              todo.dueDate,
+              todo.recurrenceType,
+              todo.recurrenceConfig,
+              todo.finalDueDate,
+              Math.max(ts, todayStart),
+              endOfDay(ts),
+            );
+            if (occ.length > 0) hasDue = true;
+          }
+          continue;
+        }
         if (todo.completed || todo.dueDate <= 0) continue;
         if (todo.dueDate >= ts && todo.dueDate <= endOfDay(ts)) {
           if (ts < todayStart) {

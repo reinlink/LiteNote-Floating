@@ -38,6 +38,177 @@ export function computeNextDueDate(
   }
 }
 
+/** 解析结果：时/分/秒 */
+export interface RecurrenceTimeParts {
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+/**
+ * 解析循环配置中的每轮触发时间。
+ * 接受 "HH:mm" 与 "HH:mm:ss"（部分 WebView 的 time 输入框会带秒）。
+ * 未设置或非法时返回 null（由调用方决定是否回退）。
+ */
+export function parseConfigTime(config: string): RecurrenceTimeParts | null {
+  try {
+    const cfg = JSON.parse(config || "");
+    if (typeof cfg.time === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(cfg.time)) {
+      const parts = cfg.time.split(":").map(Number);
+      const [h, m, s] = parts;
+      const second = parts.length === 3 ? s : 0;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59 && second >= 0 && second <= 59) {
+        return { hour: h, minute: m, second };
+      }
+    }
+  } catch {
+    /* 配置解析失败走默认 */
+  }
+  return null;
+}
+
+/**
+ * 解析每轮触发时间；未设置或非法时回退到每日刷新时间（defaultHour）的整点。
+ */
+export function resolveRecurrenceTime(
+  config: string,
+  defaultHour: number,
+): RecurrenceTimeParts {
+  const parsed = parseConfigTime(config);
+  if (parsed) return parsed;
+  const fallbackHour = Math.max(0, Math.min(23, Math.floor(defaultHour) || 0));
+  return { hour: fallbackHour, minute: 0, second: 0 };
+}
+
+/**
+ * 根据循环规则 + 每轮触发时间，计算「下一个」触发时间戳（严格晚于 now）。
+ * 用于：新建循环待办时定当前轮触发时间、修复 dueDate=0 的旧循环数据。
+ * 日期继承所选的重复日期（每周几 / 每月几号 / 每几天），时间取 config.time。
+ */
+export function computeFirstOccurrence(
+  type: RecurrenceType,
+  config: string,
+  defaultHour: number,
+  now: Date = new Date(),
+): number {
+  if (type === "none") return 0;
+
+  let cfg: RecurrenceConfig;
+  try {
+    cfg = JSON.parse(config || "");
+  } catch {
+    cfg = { interval: 1 };
+  }
+  const { hour, minute, second } = resolveRecurrenceTime(config, defaultHour);
+
+  const atTime = (d: Date): number => {
+    const t = new Date(d);
+    t.setHours(hour, minute, second, 0);
+    return t.getTime();
+  };
+
+  switch (type) {
+    case "daily": {
+      const today = atTime(now);
+      if (today > now.getTime()) return today;
+      const d = new Date(now);
+      d.setDate(d.getDate() + 1);
+      return atTime(d);
+    }
+    case "weekly": {
+      const days = (cfg.days && cfg.days.length > 0 ? cfg.days : [now.getDay()])
+        .slice()
+        .sort((a, b) => a - b);
+      const currentDay = now.getDay();
+      const sameDay = days.includes(currentDay);
+      const todayTs = atTime(now);
+      if (sameDay && todayTs > now.getTime()) return todayTs;
+      const nextDay = days.find((d) => d > currentDay);
+      const daysUntil =
+        nextDay !== undefined ? nextDay - currentDay : 7 - currentDay + days[0];
+      const d = new Date(now);
+      d.setDate(d.getDate() + daysUntil);
+      return atTime(d);
+    }
+    case "monthly": {
+      const days = (
+        cfg.daysOfMonth && cfg.daysOfMonth.length > 0
+          ? cfg.daysOfMonth
+          : cfg.dayOfMonth != null
+            ? [cfg.dayOfMonth]
+            : [now.getDate()]
+      )
+        .slice()
+        .sort((a, b) => a - b);
+      const build = (y: number, m: number, dom: number): number => {
+        const maxDay = new Date(y, m + 1, 0).getDate();
+        const t = new Date(y, m, Math.min(Math.max(1, dom), maxDay));
+        t.setHours(hour, minute, 0, 0);
+        return t.getTime();
+      };
+      let y = now.getFullYear();
+      let m = now.getMonth();
+      const currentDay = now.getDate();
+      if (days.includes(currentDay)) {
+        const ts = build(y, m, currentDay);
+        if (ts > now.getTime()) return ts;
+      }
+      const nextDom = days.find((d) => d > currentDay);
+      if (nextDom !== undefined) {
+        const ts = build(y, m, nextDom);
+        if (ts > now.getTime()) return ts;
+      }
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+      return build(y, m, days[0]);
+    }
+    default:
+      return 0;
+  }
+}
+
+/** 某天 00:00:00 的时间戳 */
+function startOfDayTs(ts: number): number {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * 从当前轮触发时间出发，按循环规则投影 [rangeStart, rangeEnd] 内的未来触发时间戳。
+ * 用于周日历把循环待办画进未来日期。规则：
+ * - 只收集「日期 > 当前轮日期」且 >= rangeStart 的触发（当前轮由 dueDate 自身展示）；
+ * - cutoff（整体截止时间，0=无）之后的轮次不再触发，直接截断；
+ * - limit 防御异常配置导致的死循环。
+ */
+export function projectRecurrenceOccurrences(
+  currentDue: number,
+  type: RecurrenceType,
+  config: string,
+  cutoff: number,
+  rangeStart: number,
+  rangeEnd: number,
+  limit = 400,
+): number[] {
+  if (type === "none" || currentDue <= 0 || rangeEnd < rangeStart) return [];
+  const out: number[] = [];
+  const baseDay = startOfDayTs(currentDue);
+  let cursor = currentDue;
+  for (let i = 0; i < limit; i++) {
+    const next = computeNextDueDate(cursor, type, config);
+    if (next <= 0) break;
+    cursor = next;
+    if (cutoff > 0 && cursor > cutoff) break;
+    const day = startOfDayTs(cursor);
+    if (day > rangeEnd) break;
+    if (day >= rangeStart && day > baseDay) out.push(cursor);
+  }
+  return out;
+}
+
 /** 每日：加 interval 天，保留原始时分秒 */
 function advanceDaily(from: Date, interval: number): number {
   const next = new Date(from);

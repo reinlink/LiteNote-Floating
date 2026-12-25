@@ -163,7 +163,7 @@ function FocusTodoRow({
             onToggleCompleted();
           }}
         >
-          <TodoCompletionMark colorId={todo.colorId} />
+          <TodoCompletionMark colorId={todo.colorId} completed={todo.completed} />
         </button>
       ) : (
         <button
@@ -176,7 +176,7 @@ function FocusTodoRow({
             onToggleCompleted();
           }}
         >
-          <TodoCompletionMark colorId={todo.colorId} />
+          <TodoCompletionMark colorId={todo.colorId} completed={todo.completed} />
         </button>
       )}
       <div className="flex min-w-0 flex-1 flex-col py-2">
@@ -229,6 +229,7 @@ function ManagementTodoRow({
   const trashColor = "var(--ln-theme-text-secondary)";
 
   const setTodoNote = useTodoStore((s) => s.setTodoNote);
+  const updateTodoFields = useTodoStore((s) => s.updateTodoFields);
   // 备注/进度气泡卡片展开态
   const notePopoverOpen = openNoteForId === todo.id;
   // 备注图标 hover 时的预览 tooltip 显隐
@@ -246,6 +247,10 @@ function ManagementTodoRow({
   const now = useNow(60_000);
 
   const dueLabel = useMemo(() => {
+    // 循环待办且整体截止已到：重复已结束，直接展示截止时间（逾期则显示逾期）
+    if (todo.isRecurring && todo.finalDueDate > 0 && Date.now() > todo.finalDueDate) {
+      return formatDueDate(todo.finalDueDate, locale === "en" ? "en" : "zh-CN");
+    }
     if (todo.dueDate <= 0) return null;
 
     // 循环待办：如果当前 dueDate 已过期，展示自动推进后的下一次时间
@@ -261,7 +266,7 @@ function ManagementTodoRow({
       return null;
     }
     return formatDueDate(todo.dueDate, locale === "en" ? "en" : "zh-CN");
-  }, [todo.dueDate, todo.isRecurring, todo.recurrenceType, todo.recurrenceConfig, locale, now]);
+  }, [todo.dueDate, todo.isRecurring, todo.recurrenceType, todo.recurrenceConfig, todo.finalDueDate, locale, now]);
 
   const recurrenceLabel = useMemo(
     () =>
@@ -287,6 +292,13 @@ function ManagementTodoRow({
         : null,
     [todo.isRecurring, todo.recurrenceType, todo.recurrenceConfig, locale],
   );
+
+  // 循环待办的整体截止时间提示（未到期时展示；已到期时由 dueLabel 接管）
+  const finalDueLabel = useMemo(() => {
+    if (!todo.isRecurring || todo.finalDueDate <= 0) return null;
+    if (Date.now() > todo.finalDueDate) return null;
+    return formatDueDate(todo.finalDueDate, locale === "en" ? "en" : "zh-CN");
+  }, [todo.isRecurring, todo.finalDueDate, locale, now]);
 
   // 备注/进度气泡卡片：Esc 关闭 + 外部点击关闭
   const rowRef = useRef<HTMLDivElement>(null);
@@ -393,7 +405,7 @@ function ManagementTodoRow({
             onToggleCompleted();
           }}
         >
-          <TodoCompletionMark colorId={todo.colorId} />
+          <TodoCompletionMark colorId={todo.colorId} completed={todo.completed} />
         </button>
       ) : (
         <button
@@ -445,14 +457,14 @@ function ManagementTodoRow({
               <span
                 className={
                   "min-w-0 flex-1 whitespace-pre-wrap text-sm leading-snug" +
-                  (todo.completed && !todo.isRecurring ? " opacity-50 line-through" : "")
+                  (todo.completed ? " opacity-50 line-through" : "")
                 }
                 style={{ color: "var(--ln-theme-text)" }}
               >
                 {todo.text || (locale === "zh-CN" ? "（空）" : "(empty)")}
               </span>
             </div>
-            {(todo.pinned || dueLabel) ? (
+            {(todo.pinned || dueLabel || finalDueLabel) ? (
               <div className="mt-0.5 flex items-center gap-1.5">
                 {todo.pinned ? (
                   <span className="text-xs" style={{ color: "var(--ln-theme-text-secondary)" }}>
@@ -464,6 +476,11 @@ function ManagementTodoRow({
                     style={{ color: todo.completed ? "var(--ln-theme-text-muted)" : "var(--ln-theme-text-secondary)" }}
                   >
                     {dueLabel}
+                  </span>
+                ) : null}
+                {finalDueLabel ? (
+                  <span className="text-xs" style={{ color: "var(--ln-theme-text-muted)" }}>
+                    {locale === "zh-CN" ? "截止" : "Final"} {finalDueLabel}
                   </span>
                 ) : null}
               </div>
@@ -495,13 +512,13 @@ function ManagementTodoRow({
             </>
           ) : (
             <div style={{ color: "var(--ln-theme-text-secondary)" }}>
-              {locale === "zh-CN" ? "点击添加备注与进度" : "Click to add note & progress"}
+              {locale === "zh-CN" ? "点击添加备注和弹出设置" : "Click for note & ball popup settings"}
             </div>
           )
         }
       >
         <RowActionIcon
-          aria-label={locale === "zh-CN" ? "备注与进度" : "Note & progress"}
+          aria-label={locale === "zh-CN" ? "备注和弹出设置" : "Note & popup settings"}
           style={{ color: "var(--ln-theme-text-secondary)" }}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseEnter={() => setNoteTipOpen(true)}
@@ -556,8 +573,36 @@ function ManagementTodoRow({
         >
 
 
-          <div className="mb-1 text-xs font-semibold" style={{ color: "var(--ln-theme-text-secondary)" }}>
-            {locale === "zh-CN" ? "备注" : "Note"}
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="text-xs font-semibold" style={{ color: "var(--ln-theme-text-secondary)" }}>
+              {locale === "zh-CN" ? "备注" : "Note"}
+            </div>
+            <button
+              type="button"
+              aria-pressed={todo.ballPopup}
+              title={locale === "zh-CN"
+                ? todo.ballPopup
+                  ? "悬浮球弹出：开——未完成期间常驻球侧，点击取消"
+                  : "悬浮球弹出：关——点击设为未完成期间常驻球侧弹出"
+                : todo.ballPopup
+                  ? "Ball popup: on (stays beside the ball). Click to turn off"
+                  : "Ball popup: off. Click to keep this todo beside the ball while active"}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                updateTodoFields(todo.id, { ballPopup: !todo.ballPopup });
+              }}
+              className={
+                "flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] leading-none transition " +
+                (todo.ballPopup ? "font-medium" : "")
+              }
+              style={todo.ballPopup
+                ? { color: "var(--ln-theme-accent)", borderColor: "var(--ln-theme-accent)", background: "var(--ln-theme-accent-soft-bg)" }
+                : { color: "var(--ln-theme-text-muted)", borderColor: "var(--ln-theme-border)" }}
+            >
+              <span aria-hidden>{todo.ballPopup ? "●" : "○"}</span>
+              {locale === "zh-CN" ? "悬浮球弹出" : "Ball popup"}
+            </button>
           </div>
           <textarea
             data-tauri-no-drag

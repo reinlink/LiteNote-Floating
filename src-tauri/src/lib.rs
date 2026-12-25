@@ -132,12 +132,14 @@ fn monthly_next(dt: chrono::NaiveDateTime, interval: i64, days: &[i64]) -> Optio
 }
 
 
-/// 检查并自动推进循环待办（过期时间滚动到下一轮）
+/// 检查并自动推进循环待办（过期轮次滚动到下一轮 = 轮次刷新）。
+/// 轮次刷新时把「已完成」的本轮记录原封不动移回进行中（重置完成状态与提醒标记）。
+/// 整体截止时间（final_due_date）之后的轮次不再产生：到达截止后循环停止推进。
 fn advance_recurring_todos(conn: &Connection, now_ms: i64) -> bool {
     // 先用块作用域收集结果以释放 conn 借用
-    let rows: Vec<(String, i64, String, String)> = {
+    let rows: Vec<(String, i64, String, String, i64)> = {
         let mut stmt = match conn.prepare(
-            "SELECT id, due_date, recurrence_type, recurrence_config FROM todos WHERE is_recurring = 1 AND due_date > 0 AND due_date < ?1",
+            "SELECT id, due_date, recurrence_type, recurrence_config, final_due_date FROM todos WHERE is_recurring = 1 AND due_date > 0 AND due_date < ?1",
         ) {
             Ok(s) => s,
             Err(e) => {
@@ -152,6 +154,7 @@ fn advance_recurring_todos(conn: &Connection, now_ms: i64) -> bool {
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
             ))
         }) {
             Ok(m) => m,
@@ -165,10 +168,15 @@ fn advance_recurring_todos(conn: &Connection, now_ms: i64) -> bool {
     }; // stmt 在此释放，conn 借用结束
 
     let mut changed = false;
-    for (id, due_date, rec_type, rec_config) in &rows {
+    for (id, due_date, rec_type, rec_config, final_due) in &rows {
         if let Some(next_due) = compute_next_due(*due_date, rec_type, rec_config) {
+            // 整体截止截断：下一轮超出截止时间 → 循环结束，不再推进
+            if *final_due > 0 && next_due > *final_due {
+                continue;
+            }
             match conn.execute(
-                "UPDATE todos SET due_date = ?2, reminded = 0, update_time = MAX(?3,update_time+1)
+                "UPDATE todos SET due_date = ?2, reminded = 0, completed = 0, completed_time = 0,
+                   snooze_until = 0, update_time = MAX(?3,update_time+1)
                  WHERE id = ?1 AND due_date = ?4 AND is_recurring = 1
                    AND recurrence_type = ?5 AND recurrence_config = ?6",
                 rusqlite::params![id, next_due, now_ms, due_date, rec_type, rec_config],
@@ -206,9 +214,10 @@ struct ReminderRow {
 }
 
 /// 查询到当前应当弹出提醒的待办
-/// - 命中条件：due_date > 0 且 due_date <= now + advance_ms 且 reminded = 0
+/// - 命中条件：due_date > 0 且 due_date <= now + advance_ms 且 reminded = 0 且未完成
 ///   即「距离到期不足 advance_ms 即触发」。注意 advance_ms 只参与一次比较，
 ///   不可用 `due_date - advance_ms <= now + advance_ms`，那样会变成 2 倍提前量。
+/// - 循环待办：due_date 即当前轮触发时间；轮次晚于整体截止时间的不再提醒。
 fn query_due_reminders(conn: &Connection, now: i64, advance_ms: i64) -> Vec<ReminderRow> {
     let threshold = now + advance_ms;
 
@@ -217,7 +226,9 @@ fn query_due_reminders(conn: &Connection, now: i64, advance_ms: i64) -> Vec<Remi
          FROM todos \
          WHERE due_date > 0 \
            AND due_date <= ?1 \
-           AND reminded = 0",
+           AND reminded = 0 \
+           AND completed = 0 \
+           AND NOT (is_recurring = 1 AND final_due_date > 0 AND due_date > final_due_date)",
     ) {
         Ok(s) => s,
         Err(e) => {
@@ -253,6 +264,124 @@ fn mark_reminded(conn: &Connection, id: &str) {
         rusqlite::params![id],
     ) {
         eprintln!("[LiteNote] 标记已提醒失败 (id={}): {e}", id);
+    }
+}
+
+/// 查询循环待办的「整体截止时间」一次性提醒（final_reminded 保证只触发一次）
+fn query_final_due_reminders(conn: &Connection, now: i64, advance_ms: i64) -> Vec<ReminderRow> {
+    let threshold = now + advance_ms;
+    let mut stmt = match conn.prepare(
+        "SELECT id, text, final_due_date \
+         FROM todos \
+         WHERE is_recurring = 1 \
+           AND final_due_date > 0 \
+           AND final_due_date <= ?1 \
+           AND final_reminded = 0",
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[LiteNote] 整体截止提醒查询准备失败: {e}");
+            return Vec::new();
+        }
+    };
+    let rows = match stmt.query_map(rusqlite::params![threshold], |row| {
+        Ok(ReminderRow {
+            id: row.get(0)?,
+            text: row.get(1)?,
+            due_date: row.get(2)?,
+        })
+    }) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("[LiteNote] 整体截止提醒查询失败: {e}");
+            return Vec::new();
+        }
+    };
+    rows.filter_map(|r| r.ok()).collect()
+}
+
+/// 查询到点需要重弹的稍后提醒（snooze_until 到点）：
+/// 循环待办的 snooze 不改动当前轮触发时间，到点后按原提醒方式重弹一次。
+fn query_snoozed_reminders(conn: &Connection, now: i64) -> Vec<ReminderRow> {
+    let mut stmt = match conn.prepare(
+        "SELECT id, text, snooze_until \
+         FROM todos \
+         WHERE snooze_until > 0 AND snooze_until <= ?1",
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[LiteNote] snooze 查询准备失败: {e}");
+            return Vec::new();
+        }
+    };
+    let rows = match stmt.query_map(rusqlite::params![now], |row| {
+        Ok(ReminderRow {
+            id: row.get(0)?,
+            text: row.get(1)?,
+            due_date: row.get(2)?,
+        })
+    }) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("[LiteNote] snooze 查询失败: {e}");
+            return Vec::new();
+        }
+    };
+    rows.filter_map(|r| r.ok()).collect()
+}
+
+/// 清除某条待办的 snooze 标记
+fn clear_snooze(conn: &Connection, id: &str) {
+    if let Err(e) = conn.execute(
+        "UPDATE todos SET snooze_until = 0 WHERE id = ?1",
+        rusqlite::params![id],
+    ) {
+        eprintln!("[LiteNote] 清除 snooze 失败 (id={}): {e}", id);
+    }
+}
+
+/// 标记循环待办的整体截止时间已提醒（一次性）
+fn mark_final_reminded(conn: &Connection, id: &str) {
+    if let Err(e) = conn.execute(
+        "UPDATE todos SET final_reminded = 1 WHERE id = ?1",
+        rusqlite::params![id],
+    ) {
+        eprintln!("[LiteNote] 标记整体截止已提醒失败 (id={}): {e}", id);
+    }
+}
+
+/// 按 reminder_mode 分发一次提醒（弹窗 / 系统通知 / 提示音）；防重标记由调用方负责
+fn dispatch_reminder<R: Runtime>(
+    app: &AppHandle<R>,
+    row: &ReminderRow,
+    reminder_mode: &str,
+    now: i64,
+) {
+    match reminder_mode {
+        "system" => {
+            let body = format_due_text(&row.text, row.due_date, now);
+            if let Err(e) = app
+                .notification()
+                .builder()
+                .title("LiteNote 提醒")
+                .body(&body)
+                .show()
+            {
+                eprintln!("[LiteNote] 发送系统通知失败: {e}");
+            } else {
+                println!("[LiteNote] 系统通知已发送: label={}", row.id);
+            }
+        }
+        "sound" => {
+            let _ = app.emit(
+                "reminder-sound",
+                serde_json::json!({ "text": format_due_text(&row.text, row.due_date, now) }),
+            );
+        }
+        _ => {
+            // 默认弹窗
+            show_reminder_window(app, row);
+        }
     }
 }
 
@@ -537,7 +666,7 @@ fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
         .unwrap()
         .as_millis() as i64;
 
-    // 1. 提醒检查
+    // 1. 提醒检查（普通截止 / 循环待办的当前轮触发时间）
     let rows = query_due_reminders(&conn, now, advance_ms);
     if !rows.is_empty() {
         println!(
@@ -546,45 +675,27 @@ fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
             reminder_mode
         );
         for row in &rows {
-            match reminder_mode.as_str() {
-                "system" => {
-                    // 系统通知：使用 tauri-plugin-notification
-                    let body = format_due_text(&row.text, row.due_date, now);
-                    if let Err(e) = app
-                        .notification()
-                        .builder()
-                        .title("LiteNote 提醒")
-                        .body(&body)
-                        .show()
-                    {
-                        eprintln!("[LiteNote] 发送系统通知失败: {e}");
-                    } else {
-                        println!(
-                            "[LiteNote] 系统通知已发送: label={}",
-                            row.id
-                        );
-                    }
-                }
-                "sound" => {
-                    // 提示音：发事件由前端播放
-                    let _ = app.emit(
-                        "reminder-sound",
-                        serde_json::json!({ "text": format_due_text(&row.text, row.due_date, now) }),
-                    );
-                }
-                _ => {
-                    // 默认弹窗
-                    show_reminder_window(app, row);
-                }
-            }
+            dispatch_reminder(app, row, &reminder_mode, now);
             mark_reminded(&conn, &row.id);
         }
+    }
+
+    // 1b. 循环待办整体截止时间：一次性提醒（final_reminded 防重）
+    for row in &query_final_due_reminders(&conn, now, advance_ms) {
+        dispatch_reminder(app, row, &reminder_mode, now);
+        mark_final_reminded(&conn, &row.id);
+    }
+
+    // 1c. 稍后提醒（snooze）到点重弹
+    for row in &query_snoozed_reminders(&conn, now) {
+        dispatch_reminder(app, row, &reminder_mode, now);
+        clear_snooze(&conn, &row.id);
     }
 
     // 2. 个体提醒时间点（reminder_times JSON 数组）：到点发提示音并移除该时间点
     check_individual_reminders(app, &conn, now);
 
-    // 3. 循环待办自动推进
+    // 3. 循环待办自动推进（轮次刷新：到期的已完成轮次移回进行中）
     if advance_recurring_todos(&conn, now) {
         webdav::queue_sync_after_write(app);
         lists::notify_todos(app, None);
@@ -639,26 +750,43 @@ fn reminder_action(
     match action.as_str() {
         "snooze" => {
             let delay = delay_minutes.unwrap_or(5).max(1);
-            // 在原有截止时间基础上叠加，不是从「现在」计算
-            let current_due: i64 = conn
+            let is_recurring: bool = conn
                 .query_row(
-                    "SELECT due_date FROM todos WHERE id = ?1",
+                    "SELECT is_recurring FROM todos WHERE id = ?1",
                     rusqlite::params![todo_id],
                     |row| row.get(0),
                 )
-                .unwrap_or(0);
-            let new_due = if current_due > 0 {
-                current_due + delay * 60_000
+                .unwrap_or(false);
+            if is_recurring {
+                // 循环待办：当前轮触发时间由循环规则管理，不能改动；
+                // 记录 snooze_until，到点后按原提醒方式重弹一次
+                conn.execute(
+                    "UPDATE todos SET snooze_until = ?2 WHERE id = ?1",
+                    rusqlite::params![todo_id, now_ms() + delay * 60_000],
+                )
+                .map_err(|e| format!("更新失败: {e}"))?;
             } else {
-                now_ms() + delay * 60_000
-            };
-            let changed = conn.execute(
-                "UPDATE todos SET due_date = ?2, reminded = 0, update_time = MAX(?3,update_time+1) WHERE id = ?1",
-                rusqlite::params![todo_id, new_due, now_ms()],
-            )
-            .map_err(|e| format!("更新失败: {e}"))?;
-            if changed > 0 {
-                webdav::queue_sync_after_write(&app);
+                // 非循环：在原有截止时间基础上叠加，不是从「现在」计算
+                let current_due: i64 = conn
+                    .query_row(
+                        "SELECT due_date FROM todos WHERE id = ?1",
+                        rusqlite::params![todo_id],
+                        |row| row.get(0),
+                    )
+                    .unwrap_or(0);
+                let new_due = if current_due > 0 {
+                    current_due + delay * 60_000
+                } else {
+                    now_ms() + delay * 60_000
+                };
+                let changed = conn.execute(
+                    "UPDATE todos SET due_date = ?2, reminded = 0, update_time = MAX(?3,update_time+1) WHERE id = ?1",
+                    rusqlite::params![todo_id, new_due, now_ms()],
+                )
+                .map_err(|e| format!("更新失败: {e}"))?;
+                if changed > 0 {
+                    webdav::queue_sync_after_write(&app);
+                }
             }
         }
         "close" => {

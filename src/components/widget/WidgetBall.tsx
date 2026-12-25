@@ -74,17 +74,20 @@ export function WidgetBall({ locale, todos, onExpand }: Props) {
   const nowTick = useNow(15_000);
 
   const cards = useMemo(() => {
-    return todos
-      .filter((t) => t.dueDate > 0)
+    const byRank = (a: TodoItem, b: TodoItem) =>
+      LEVEL_RANK[a.colorId] - LEVEL_RANK[b.colorId] ||
+      (a.dueDate || Number.MAX_SAFE_INTEGER) - (b.dueDate || Number.MAX_SAFE_INTEGER);
+    // 自动弹出：重要程度提前量窗口内的到期待办
+    const auto = todos
       .filter((t) => {
+        if (t.completed || t.ballPopup || t.dueDate <= 0) return false;
         const h = advanceHours[t.colorId];
         return h > 0 && t.dueDate - nowTick <= h * 3_600_000;
       })
-      .sort(
-        (a, b) =>
-          LEVEL_RANK[a.colorId] - LEVEL_RANK[b.colorId] || a.dueDate - b.dueDate,
-      )
-      .slice(0, MAX_CARDS);
+      .sort(byRank);
+    // 手动弹出（备注气泡里设置）：未完成期间常驻球侧，永远排在自动弹出之后
+    const manual = todos.filter((t) => !t.completed && t.ballPopup).sort(byRank);
+    return [...auto, ...manual].slice(0, MAX_CARDS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todos, advUrgent, advImportant, advAttention, advNormal, nowTick]);
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen, TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   DndContext,
   DragOverlay,
@@ -27,6 +28,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
 import type { TodoItem } from "@/types/todo";
 import { generateExportContent, saveTxt } from "@/lib/exportTodos";
+import { projectRecurrenceOccurrences } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { currentListId, LIST_DIALOG_EVENT, LISTS_EVENT, type TodoListInfo } from "@/lib/lists";
 import { ClockSection } from "./ClockSection";
@@ -88,6 +90,10 @@ export function WidgetShell() {
   const setFocusMode = useSettingsStore((s) => s.setFocusMode);
   const closeToBall = useSettingsStore((s) => s.closeToBall);
   const setCloseToBall = useSettingsStore((s) => s.setCloseToBall);
+  const escToBall = useSettingsStore((s) => s.escToBall);
+  const setEscToBall = useSettingsStore((s) => s.setEscToBall);
+  const autoRecycleSecs = useSettingsStore((s) => s.autoRecycleSecs);
+  const setAutoRecycleSecs = useSettingsStore((s) => s.setAutoRecycleSecs);
   const settingsInitialized = useSettingsStore((s) => s.initialized);
   const lastSettingsError = useSettingsStore((s) => s.lastError);
   const clearSettingsError = useSettingsStore((s) => s.clearError);
@@ -222,6 +228,8 @@ export function WidgetShell() {
     copyToPickerFor,
     openNoteForId,
     setOpenNoteForId,
+    menu,
+    setMenu,
     setConfirmClear,
     setConfirmDeleteId,
     updateTodoDraft,
@@ -261,6 +269,72 @@ export function WidgetShell() {
     commitTodoDraft();
   }, [focusMode, handleEndEdit, commitTodoDraft]);
 
+  // ── ESC 收球 & 失焦自动回收（设置项 escToBall / autoRecycleSecs）──
+  const focusModeRef = useRef(focusMode);
+  focusModeRef.current = focusMode;
+  // 弹窗/对话框打开期间暂停自动回收，避免编辑中的内容被收球打断
+  const modalBusyRef = useRef(false);
+  modalBusyRef.current = !!(
+    composer || showSettings || showAbout || listAction || transferListId ||
+    confirmClear || confirmDeleteId !== null || pendingDeleteListId !== null ||
+    dueDatePickerFor || recurrencePicker || copyToPickerFor
+  );
+
+  useEffect(() => {
+    if (!escToBall) return;
+    // 捕获阶段监听：先于各二级 UI 自己的 ESC 处理执行，此刻弹窗都还开着，
+    // 守卫判断准确；命中守卫时不拦截事件，让二级 UI 自己「返回/取消」，绝不收球。
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || focusModeRef.current) return;
+      const target = e.target as HTMLElement | null;
+      // ① ESC 落在输入框/文本域/可编辑元素里：交给输入框自身逻辑
+      //    （内联添加子项、待办编辑、设置输入、清单改名等都属此类）
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      // ② 任何二级 UI 存在（弹窗状态 或 DOM 里的 [data-ln-secondary]）：
+      //    只让它自己取消本次操作，不收球
+      if (modalBusyRef.current || document.querySelector("[data-ln-secondary]")) return;
+      // ③ 干净主界面上的逐级解除：编辑 → 选中 → 菜单 → 备注气泡
+      if (editingId) { handleEndEdit(); return; }
+      if (selectedId) { handleClearSelection(); return; }
+      if (menu) { setMenu(null); return; }
+      if (openNoteForId) { setOpenNoteForId(null); return; }
+      // ④ 主界面且无任何附加焦点：收球
+      setFocusMode(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [escToBall, editingId, selectedId, menu, openNoteForId, handleEndEdit, handleClearSelection, setMenu, setOpenNoteForId, setFocusMode]);
+
+  useEffect(() => {
+    if (autoRecycleSecs < 0 || !isTauri()) return;
+    let disposed = false;
+    let blurred = false;
+    let timer: number | undefined;
+    const unsubs: (() => void)[] = [];
+    const push = (p: Promise<() => void>) => {
+      p.then((u) => { if (disposed) u(); else unsubs.push(u); }).catch(console.error);
+    };
+    const win = getCurrentWindow();
+    push(win.listen(TauriEvent.WINDOW_BLUR, () => {
+      blurred = true;
+      window.clearTimeout(timer);
+      if (focusModeRef.current) return;
+      timer = window.setTimeout(() => {
+        if (disposed || !blurred || focusModeRef.current || modalBusyRef.current) return;
+        setFocusMode(true);
+      }, autoRecycleSecs * 1000);
+    }));
+    push(win.listen(TauriEvent.WINDOW_FOCUS, () => {
+      blurred = false;
+      window.clearTimeout(timer);
+    }));
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      for (const u of unsubs) u();
+    };
+  }, [autoRecycleSecs, setFocusMode]);
+
   // 当前拖拽中的待办 id（用于 DragOverlay）
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const activeDragTodo = useMemo(
@@ -268,12 +342,24 @@ export function WidgetShell() {
     [activeDragId, todos],
   );
 
-  // 根据周日历选中日期过滤待办
+  // 根据周日历选中日期过滤待办。
+  // 循环待办额外匹配：整体截止日 与 投影出的未来轮次日期（与周日历圆点同规则），
+  // 保证「日历上有圆点的日子，点开后能看到对应待办」。
   const filteredTodos = useMemo(() => {
     if (selectedDate === null) return todos;
+    const dayStart = selectedDate;
+    const dayEnd = endOfDay(selectedDate);
     return todos.filter((t) => {
-      if (t.dueDate <= 0) return false;
-      return t.dueDate >= selectedDate && t.dueDate <= endOfDay(selectedDate);
+      if (t.dueDate > 0 && t.dueDate >= dayStart && t.dueDate <= dayEnd) return true;
+      if (!t.isRecurring) return false;
+      if (t.finalDueDate > 0 && t.finalDueDate >= dayStart && t.finalDueDate <= dayEnd) return true;
+      if (t.dueDate > 0) {
+        const occ = projectRecurrenceOccurrences(
+          t.dueDate, t.recurrenceType, t.recurrenceConfig, t.finalDueDate, dayStart, dayEnd,
+        );
+        if (occ.length > 0) return true;
+      }
+      return false;
     });
   }, [todos, selectedDate]);
 
@@ -583,6 +669,10 @@ export function WidgetShell() {
           onSetAutoStart={setAutoStart}
           closeToBall={closeToBall}
           onSetCloseToBall={setCloseToBall}
+          escToBall={escToBall}
+          onSetEscToBall={setEscToBall}
+          autoRecycleSecs={autoRecycleSecs}
+          onSetAutoRecycleSecs={setAutoRecycleSecs}
           theme={theme}
           onSetTheme={setTheme}
           backgroundImage={backgroundImage}

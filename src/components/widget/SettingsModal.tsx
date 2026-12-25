@@ -30,6 +30,10 @@ interface SettingsModalProps {
   onSetAutoStart: (v: boolean) => void;
   closeToBall: boolean;
   onSetCloseToBall: (v: boolean) => void;
+  escToBall: boolean;
+  onSetEscToBall: (v: boolean) => void;
+  autoRecycleSecs: number;
+  onSetAutoRecycleSecs: (v: number) => void;
   theme: ThemeId;
   onSetTheme: (t: ThemeId) => void;
   reminderMode: "popup" | "system" | "sound";
@@ -918,6 +922,10 @@ export function SettingsModal({
   onSetAutoStart,
   closeToBall,
   onSetCloseToBall,
+  escToBall,
+  onSetEscToBall,
+  autoRecycleSecs,
+  onSetAutoRecycleSecs,
   theme,
   onSetTheme,
   reminderMode,
@@ -1109,6 +1117,29 @@ export function SettingsModal({
             />
             <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
               {mk("closeToBallHint")}
+            </p>
+          </div>
+          <div className="mt-3">
+            <Switch
+              checked={escToBall}
+              onChange={onSetEscToBall}
+              label={mk("escToBall")}
+            />
+            <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
+              {mk("escToBallHint")}
+            </p>
+          </div>
+          <div className="mt-3">
+            <NumberInput
+              label={mk("autoRecycleLabel")}
+              value={autoRecycleSecs}
+              onChange={onSetAutoRecycleSecs}
+              unit={mk("autoRecycleUnit")}
+              min={-1}
+              max={86400}
+            />
+            <p className="mt-1 text-xs" style={{ color: "var(--ln-settings-text-secondary)" }}>
+              {mk("autoRecycleHint")}
             </p>
           </div>
         </section>

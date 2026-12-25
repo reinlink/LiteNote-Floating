@@ -189,6 +189,7 @@ export function ListPopover({
     <div
       ref={popRef}
       role="menu"
+      data-ln-secondary
       style={style}
       className="flex flex-col overflow-hidden rounded-xl border border-[var(--ln-theme-border)] bg-[var(--ln-theme-surface)] p-1.5 shadow-2xl"
     >
